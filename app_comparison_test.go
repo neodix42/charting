@@ -174,3 +174,49 @@ func TestComparisonFacadeKeepsEmptySavedViewWithoutStartingProviders(t *testing.
 		t.Fatal("Comparison reopened after app shutdown")
 	}
 }
+
+func TestComparisonSnapshotPeriodFacadeKeepsCancellationAndExportsFiles(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "workspace.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var calls, streams atomic.Int32
+	service := market.New(market.Options{Factory: func(provider string) (exchange.Adapter, error) {
+		calls.Add(1)
+		return &comparisonDCRAdapter{provider: provider, streams: &streams}, nil
+	}})
+	defer service.Close()
+	app := &App{store: store, market: service, ctx: context.Background()}
+	// Cancellation may reach Wails before lazy Comparison construction. It must
+	// prevent a subsequently registered export without starting public sources.
+	app.CancelComparisonRequest("comparison-snapshot-before-registration")
+	if app.comparison == nil {
+		t.Fatal("cancellation was not retained for lazy service")
+	}
+	defer app.comparison.Close()
+	view := comparison.View{Weeks: 2, Assets: []string{"BTC"}}
+	if _, err = app.ExportComparisonSnapshotPeriod("comparison-snapshot-before-registration", view, []int{2}, 0, 2); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if calls.Load() != 0 {
+		t.Fatal("pre-cancelled export started providers")
+	}
+	if _, err = os.Stat(filepath.Join(store.Directory(), "snapshots")); !os.IsNotExist(err) {
+		t.Fatal("cancelled facade wrote files", err)
+	}
+	r, err := app.ExportComparisonSnapshotPeriod("comparison-snapshot-facade", view, []int{2}, 0, 2)
+	if err != nil || r.RequestedDays != 2 || r.ExportedDays != 2 || r.FileCount != 2 || r.CommonStartTime != r.FirstEndTime-14*86400 || r.LastEndTime-r.FirstEndTime != 86400 {
+		t.Fatal(r, err)
+	}
+	files, err := os.ReadDir(filepath.Join(store.Directory(), "snapshots"))
+	if err != nil || len(files) != 2 || streams.Load() != 0 || service.Diagnostics().ActiveLeases != 0 {
+		t.Fatal(files, err)
+	}
+	for _, f := range files {
+		data, err := os.ReadFile(filepath.Join(store.Directory(), "snapshots", f.Name()))
+		if err != nil || !strings.HasPrefix(string(data), "Date\tBTC\n") {
+			t.Fatal(string(data), err)
+		}
+	}
+}

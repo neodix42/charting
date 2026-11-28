@@ -2,6 +2,7 @@ package comparison
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -227,27 +228,53 @@ func (m *Manager) ExportSnapshots(panels []Result) (paths []string, err error) {
 	if err != nil {
 		return nil, err
 	}
+	return publishSnapshotTables(context.Background(), directory, len(panels), func(i int) (Result, []byte, error) {
+		return panels[i], tables[i], nil
+	})
+}
+
+// publishSnapshotTables retains only staged paths and the current table in
+// memory. Publication never overwrites existing files; errors/cancellation remove
+// only this batch's new links. All table staging completes before publication.
+func publishSnapshotTables(ctx context.Context, directory string, count int, table func(int) (Result, []byte, error)) (paths []string, err error) {
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err = os.MkdirAll(directory, 0700); err != nil {
 		return nil, err
 	}
 	staged := []string{}
+	stems := []string{}
 	defer func() {
-		for _, path := range staged {
-			os.Remove(path)
-		}
 		if err != nil {
-			for _, path := range paths {
-				os.Remove(path)
+			for i, path := range paths {
+				// Do not delete a user replacement of a previously published link.
+				source, e1 := os.Stat(staged[i])
+				published, e2 := os.Lstat(path)
+				if e1 == nil && e2 == nil && os.SameFile(source, published) {
+					_ = os.Remove(path)
+				}
 			}
 			paths = nil
 		}
+		for _, path := range staged {
+			_ = os.Remove(path)
+		}
 	}()
-	for _, data := range tables {
+	for i := 0; i < count; i++ {
+		if err = ctx.Err(); err != nil {
+			return paths, err
+		}
+		panel, data, e := table(i)
+		if e != nil {
+			return paths, e
+		}
 		f, e := os.CreateTemp(directory, ".comparison-snapshot-*")
 		if e != nil {
 			return paths, e
 		}
 		staged = append(staged, f.Name())
+		stems = append(stems, fmt.Sprintf("%s_w%d", time.Unix(panel.BaselineTime, 0).UTC().Format("2006-01-02"), panel.Weeks))
 		e = f.Chmod(0600)
 		if e == nil {
 			_, e = f.Write(data)
@@ -263,10 +290,12 @@ func (m *Manager) ExportSnapshots(panels []Result) (paths []string, err error) {
 			return paths, ce
 		}
 	}
-	for i, panel := range panels {
-		base := fmt.Sprintf("%s_w%d", time.Unix(panel.BaselineTime, 0).UTC().Format("2006-01-02"), panel.Weeks)
+	for i, base := range stems {
 		published := false
 		for suffix := 0; suffix < 10000; suffix++ {
+			if err = ctx.Err(); err != nil {
+				return paths, err
+			}
 			name := base
 			if suffix > 0 {
 				name += "_" + strconv.Itoa(suffix+1)
@@ -286,6 +315,13 @@ func (m *Manager) ExportSnapshots(panels []Result) (paths []string, err error) {
 		if !published {
 			return paths, errors.New("snapshot filename limit reached; choose another folder")
 		}
+	}
+	if err = ctx.Err(); err != nil {
+		return paths, err
+	}
+	if directory, e := os.Open(directory); e == nil {
+		_ = directory.Sync()
+		_ = directory.Close()
 	}
 	return paths, nil
 }

@@ -4194,6 +4194,29 @@ export namespace main {
 }
 
 export namespace comparison {
+	export class SnapshotPeriodResult {
+	    requestedDays: number;
+	    exportedDays: number;
+	    fileCount: number;
+	    commonStartTime: number;
+	    firstEndTime: number;
+	    lastEndTime: number;
+
+	    static createFrom(source: any = {}) {
+	        return new SnapshotPeriodResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestedDays = source["requestedDays"];
+	        this.exportedDays = source["exportedDays"];
+	        this.fileCount = source["fileCount"];
+	        this.commonStartTime = source["commonStartTime"];
+	        this.firstEndTime = source["firstEndTime"];
+	        this.lastEndTime = source["lastEndTime"];
+	    }
+	}
+
 
 	export class Asset {
 	    id?: string;

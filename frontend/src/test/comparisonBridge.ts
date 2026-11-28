@@ -1,5 +1,5 @@
 import type {FeedKey} from '../types';
-import type {ComparisonAsset,ComparisonBackend,ComparisonCatalog,ComparisonResult,ComparisonOverview,ComparisonView} from '../workspace/comparison';
+import type {ComparisonAsset,ComparisonBackend,ComparisonCatalog,ComparisonResult,ComparisonOverview,ComparisonView,ComparisonSnapshotPeriodResult} from '../workspace/comparison';
 import {comparisonDate,comparisonIdentity,copyComparisonView,defaultComparisonView} from '../workspace/comparison';
 import {comparisonChartDiagnostics,comparisonChartResources} from '../components/ComparisonChart';
 
@@ -19,11 +19,13 @@ export function comparisonBridge():ComparisonBackend {
   {symbol:'TON',name:'Toncoin',exchange:'coinbase',market:'spot',nativeId:'TON-USD',quoteAsset:'USD'},
  ].map(asset=>({...asset,id:marketID(asset),feedKey:{exchange:asset.exchange,market:asset.market,instrument:asset.nativeId,timeframe:'1d'} as FeedKey}));
  let view:ComparisonView=JSON.parse(sessionStorage.getItem(key)||'null')??defaultComparisonView();
- let errors:Partial<Record<'view'|'save'|'catalog'|'data'|'snapshot',string>>={},catalog:ComparisonCatalog={assets,markets,warnings:[]};
+ let errors:Partial<Record<'view'|'save'|'catalog'|'data'|'snapshot'|'snapshotPeriod'|'snapshotCancel',string>>={},catalog:ComparisonCatalog={assets,markets,warnings:[]};
  let overrides:Record<string,{error?:string;missingBaseline?:boolean;missingBaselineWeeks?:number[];gaps?:number[];closes?:Record<number,number|null>}>={};
  let saveGate:Promise<void>|undefined,releaseSave:(()=>void)|undefined,viewGate:Promise<void>|undefined,releaseView:(()=>void)|undefined,holdNext=0,holdNextOverview=0;
  const calls={view:0,save:0,catalog:0,data:0,cancel:0},writes:ComparisonView[]=[],requests:Array<{requestId:string;view:ComparisonView;endTime:number}>=[],overviewRequests:Array<{requestId:string;view:ComparisonView;endTime:number}>=[],cancelled:string[]=[];
- let overviewCalls=0;
+ let overviewCalls=0,holdNextSnapshotPeriod=0;
+ let periodResult:Partial<ComparisonSnapshotPeriodResult>={};
+ const snapshotPeriods:Array<{requestId:string;view:ComparisonView;periods:number[];endTime:number;days:number}>=[],pendingPeriods=new Map<string,{result:ComparisonSnapshotPeriodResult;resolve:(value:ComparisonSnapshotPeriodResult)=>void;reject:(reason:unknown)=>void}>();
  const pending=new Map<string,{result:ComparisonResult;resolve:(value:ComparisonResult)=>void}>();
  const pendingOverview=new Map<string,{result:ComparisonOverview;resolve:(value:ComparisonOverview)=>void}>();
  let lastResult:ComparisonResult|undefined,lastOverview:ComparisonOverview|undefined;
@@ -79,6 +81,10 @@ export function comparisonBridge():ComparisonBackend {
   __testComparisonView:()=>copyComparisonView(view),__testComparisonCalls:()=>({...calls}),__testComparisonWrites:()=>structuredClone(writes),__testComparisonRequests:()=>structuredClone(requests),__testComparisonCancelled:()=>[...cancelled],__testComparisonLastResult:()=>structuredClone(lastResult),__testComparisonLastOverview:()=>structuredClone(lastOverview),__testComparisonChartResources:()=>({...comparisonChartResources}),__testComparisonChart:(time?:number,id?:string)=>comparisonChartDiagnostics.read(time,id),__testComparisonCharts:(time?:number)=>comparisonChartDiagnostics.readAll(time),
   __testComparisonOverviewCalls:()=>overviewCalls,__testComparisonOverviewRequests:()=>structuredClone(overviewRequests),
   __testComparisonErrors:(value:typeof errors)=>{errors={...value};},
+  __testComparisonSnapshotPeriods:()=>structuredClone(snapshotPeriods),__testComparisonSnapshotPeriodResult:(value:Partial<ComparisonSnapshotPeriodResult>)=>{periodResult={...value};},
+  __testComparisonHoldNextSnapshotPeriod:()=>{holdNextSnapshotPeriod++;},__testComparisonPendingSnapshotPeriods:()=>[...pendingPeriods.keys()],
+  __testComparisonReleaseSnapshotPeriod:(id:string)=>{const item=pendingPeriods.get(id);if(!item)throw Error('No held snapshot period');pendingPeriods.delete(id);item.resolve(structuredClone(item.result));},
+  __testComparisonRejectSnapshotPeriod:(id:string,message:string)=>{const item=pendingPeriods.get(id);if(!item)throw Error('No held snapshot period');pendingPeriods.delete(id);item.reject(Error(message));},
   __testComparisonSeries:(value:typeof overrides)=>{overrides=structuredClone(value);},
   __testComparisonCatalog:(value:ComparisonCatalog)=>{catalog=structuredClone(value);},
   __testComparisonHoldSaves:()=>{saveGate=new Promise(resolve=>{releaseSave=resolve;});},
@@ -96,7 +102,13 @@ export function comparisonBridge():ComparisonBackend {
   async GetComparisonSnapshotDirectory(){return snapshotDirectory;},
   async ConfigureComparisonSnapshotDirectory(directory){snapshotDirectory=directory.trim()||'/explicit-test/snapshots';sessionStorage.setItem('comparison-snapshot-directory',snapshotDirectory);return snapshotDirectory;},
   async ChooseComparisonSnapshotDirectory(){throw Error('Native folder dialog unavailable in explicit browser test mode');},
-  async ExportComparisonSnapshots(panels){if(errors.snapshot)throw Error(errors.snapshot);(window as any).__testComparisonSnapshot=structuredClone(panels);return panels.map(panel=>`${snapshotDirectory}/${new Date(panel.baselineTime*1000).toISOString().slice(0,10)}_w${panel.weeks}.txt`);},
+  async ExportComparisonSnapshots(panels){if(errors.snapshot)throw Error(errors.snapshot);(window as any).__testComparisonSnapshot=structuredClone(panels);const paths=panels.map(panel=>`${snapshotDirectory}/${new Date(panel.baselineTime*1000).toISOString().slice(0,10)}_w${panel.weeks}.txt`);(window as any).__testComparisonSnapshotPaths=paths;return paths;},
+  async ExportComparisonSnapshotPeriod(requestId,value,periods,endTime,days){
+   snapshotPeriods.push({requestId,view:copyComparisonView(value),periods:[...periods],endTime,days});if(errors.snapshotPeriod)throw Error(errors.snapshotPeriod);
+   const exportedDays=periodResult.exportedDays??days,result={requestedDays:days,exportedDays,fileCount:exportedDays*periods.length,commonStartTime:endTime-(exportedDays-1+Math.max(...periods)*7)*86400,firstEndTime:endTime-(exportedDays-1)*86400,lastEndTime:endTime,...periodResult};
+   if(holdNextSnapshotPeriod>0){holdNextSnapshotPeriod--;return new Promise<ComparisonSnapshotPeriodResult>((resolve,reject)=>{pendingPeriods.set(requestId,{result,resolve,reject});});}
+   return result;
+  },
   async GetComparisonView(){calls.view++;const value=copyComparisonView(view);if(viewGate)await viewGate;if(errors.view)throw Error(errors.view);return value;},
   async SaveComparisonView(value){calls.save++;validate(value);const next=copyComparisonView(value);if(saveGate)await saveGate;if(errors.save)throw Error(errors.save);view=next;writes.push(copyComparisonView(next));sessionStorage.setItem(key,JSON.stringify(view));return copyComparisonView(view);},
   async GetComparisonCatalog(){calls.catalog++;if(errors.catalog)throw Error(errors.catalog);return structuredClone(catalog);},
@@ -104,6 +116,6 @@ export function comparisonBridge():ComparisonBackend {
   GetComparisonDailyChangesAt:getDaily,
   GetComparisonOverview:getOverview,
   GetComparisonOverviewAt:getOverview,
-  async CancelComparisonRequest(requestId){calls.cancel++;cancelled.push(requestId);},
+  async CancelComparisonRequest(requestId){calls.cancel++;cancelled.push(requestId);if(requestId.startsWith('comparison-snapshot-')&&errors.snapshotCancel)throw Error(errors.snapshotCancel);},
  };
 }

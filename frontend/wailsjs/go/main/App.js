@@ -505,3 +505,7 @@ export function ChooseComparisonSnapshotDirectory() {
 export function ExportComparisonSnapshots(arg1) {
   return window['go']['main']['App']['ExportComparisonSnapshots'](arg1);
 }
+
+export function ExportComparisonSnapshotPeriod(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['ExportComparisonSnapshotPeriod'](arg1, arg2, arg3, arg4, arg5);
+}

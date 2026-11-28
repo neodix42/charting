@@ -168,7 +168,20 @@ so a batched flush crossing a candle boundary retains both bars. [S04, S05]
 
 ## Comparison ownership
 
-`internal/comparison/snapshot.go` exports immutable copies of the loaded Results
+Comparison period snapshots resolve one immutable selection and export eligible
+daily cutoffs backward from the displayed endpoint. A separately cancellable
+request owns bulk history reads and filesystem publication, so ordinary chart
+supersession cannot cancel it. Source history is paginated within the shared
+market service's 1,000-candle request limit; source failures abort the batch.
+Only cutoffs with real endpoints and all active baselines for every asset are
+eligible. Interior gaps retain `NA`. Each window is independently rebased using
+the existing daily-close calculation and written in the ordinary Snapshot format.
+The summary reports eligible day/file counts and the earliest shared baseline
+actually used, without presenting a bounded range as all-time market inception.
+The UI replaces the ordinary saved-path line with quiet success and provides a
+day-count, cancellation and completion dialog for Snapshot period.
+
+Ordinary Snapshot in `internal/comparison/snapshot.go` exports immutable copies of the loaded Results
 through `app_comparison.go`, without catalog/history calls or new market leases.
 Single mode publishes one table; overview validates the same cutoff and ordered
 assets across exactly 2/4/8/12-week Results. TSV rows preserve displayed cumulative

@@ -1,5 +1,13 @@
 # Release checklist — observed 2026-10-19
 
+## Comparison daily shifted snapshot periods — 2026-11-28
+
+- [x] Remove the ordinary Snapshot success/path line; add Snapshot period day prompt, cancellable export and count/common-date completion dialog.
+- [x] Freeze selection/UTC cutoff, reuse bounded source history and require shared baselines/endpoints; retain the existing file format, hidden assets, genuine gaps and safe collision behavior.
+- [x] Verify early cancellation, rollback after actual publication, preserved user replacements, keyboard focus, retries and late-result cleanup.
+- [x] Pass 52 Comparison/settings browser cases, 401 frontend units, complete deterministic/native/production Go checks, isolated Wails generation and prompt/completion screenshot review.
+- [ ] Verify production packages and hosted CI against the delivery commit. Native desktop and Windows GUI interaction remain unverified.
+
 ## Comparison text snapshots — 2026-11-28
 
 - [x] Add Snapshot beside Refresh for Single or 2/4/8/12-week exports, including hidden assets and genuine gaps, with shifted UTC start dates and no provider requests.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -108,6 +109,10 @@ func (a *App) CancelComparisonRequest(requestID string) {
 	a.mu.Lock()
 	manager := a.comparison
 	a.mu.Unlock()
+	if manager == nil && strings.HasPrefix(requestID, "comparison-snapshot-") {
+		// Retain cancellation even when it beats the export's lazy service setup.
+		manager, _, _ = a.comparisonService()
+	}
 	if manager != nil {
 		manager.Cancel(requestID)
 	}
@@ -147,4 +152,12 @@ func (a *App) ChooseComparisonSnapshotDirectory() (string, error) {
 		directory = a.store.Directory()
 	}
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Choose Comparison snapshot folder", DefaultDirectory: directory, CanCreateDirectories: true})
+}
+
+func (a *App) ExportComparisonSnapshotPeriod(requestID string, view comparison.View, periods []int, endTime int64, days int) (comparison.SnapshotPeriodResult, error) {
+	manager, ctx, err := a.comparisonService()
+	if err != nil {
+		return comparison.SnapshotPeriodResult{}, err
+	}
+	return manager.ExportSnapshotPeriod(ctx, requestID, view, periods, endTime, days)
 }

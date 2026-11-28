@@ -55,20 +55,20 @@ test('Snapshot exports all loaded series in four periods including hidden assets
  await openTestApp(page);await page.evaluate(()=>(window as any).__testComparisonSeries({TON:{missingBaselineWeeks:[8,12]},BTC:{gaps:[80]}}));await enter(page);await loaded(page,[7,7,6,6]);
  await legend(page,2,'BTC').click();const before=await groupCalls(page),dataCalls=await calls(page),shown=await overview(page);
  const snapshot=panel(page).getByRole('button',{name:'Snapshot',exact:true});await expect(snapshot).toBeEnabled();await snapshot.click();
- await expect(panel(page).getByRole('status').filter({hasText:'Saved 4 snapshot files:'})).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>(window as any).__testComparisonSnapshot)).toEqual(shown.panels);await expect(panel(page)).not.toContainText('Saved 4 snapshot files:');
  expect(await page.evaluate(()=>(window as any).__testComparisonSnapshot)).toEqual(shown.panels);expect(await groupCalls(page)).toBe(before);expect(await calls(page)).toEqual(dataCalls);
- for(const item of shown.panels)await expect(panel(page)).toContainText(`${new Date(item.baselineTime*1000).toISOString().slice(0,10)}_w${item.weeks}.txt`);
+ expect(await page.evaluate(()=>(window as any).__testComparisonSnapshotPaths)).toEqual(shown.panels.map((item:any)=>`/explicit-test/snapshots/${new Date(item.baselineTime*1000).toISOString().slice(0,10)}_w${item.weeks}.txt`));await expect(panel(page)).not.toContainText('/explicit-test/snapshots/');
  await page.evaluate(()=>(window as any).__testComparisonHoldNextOverview());await navigate(page,'Prev').click();await expect(snapshot).toBeDisabled();
  await page.evaluate(()=>(window as any).__testComparisonReleaseOverview((window as any).__testComparisonPendingOverview()[0]));await through(page,shown.panels[0].lastClosedTime-day);await loaded(page);await snapshot.click();
  const shifted=await page.evaluate(()=>(window as any).__testComparisonSnapshot);expect(shifted.map((item:any)=>item.baselineTime)).toEqual(shown.panels.map((item:any)=>item.baselineTime-day));
- await layout(page,'Single chart').click();await expect(page.getByTestId('comparison-chart')).toHaveCount(1);await expect(snapshot).toBeEnabled();await snapshot.click();await expect(panel(page)).toContainText('Saved 1 snapshot file:');
+ await layout(page,'Single chart').click();await expect(page.getByTestId('comparison-chart')).toHaveCount(1);await expect(snapshot).toBeEnabled();await snapshot.click();await expect.poll(()=>page.evaluate(()=>(window as any).__testComparisonSnapshot.length)).toBe(1);await expect(panel(page)).not.toContainText('Saved 1 snapshot file:');
  expect((await page.evaluate(()=>(window as any).__testComparisonSnapshot)).map((item:any)=>[item.weeks,item.lastClosedTime])).toEqual([[4,shown.panels[0].lastClosedTime-day]]);
 });
 
 test('Snapshot failures remain retryable and empty selections cannot export',async({page})=>{
  await saved(page,4,['BTC']);await openTestApp(page);await enter(page);await loaded(page,[1,1,1,1]);const snapshot=panel(page).getByRole('button',{name:'Snapshot',exact:true});
  await page.evaluate(()=>(window as any).__testComparisonErrors({snapshot:'Folder is read-only'}));await snapshot.click();await expect(panel(page).getByRole('alert')).toHaveText('Snapshot failed: Folder is read-only');await expect(snapshot).toBeEnabled();
- await page.evaluate(()=>(window as any).__testComparisonErrors({}));await snapshot.click();await expect(panel(page).getByRole('alert')).toHaveCount(0);await expect(panel(page)).toContainText('Saved 4 snapshot files:');
+ await page.evaluate(()=>(window as any).__testComparisonErrors({}));await snapshot.click();await expect(panel(page).getByRole('alert')).toHaveCount(0);await expect.poll(()=>page.evaluate(()=>(window as any).__testComparisonSnapshot?.length)).toBe(4);await expect(panel(page)).not.toContainText('Saved 4 snapshot files:');
  await page.getByRole('button',{name:'Remove BTC from comparison',exact:true}).click();await expect(snapshot).toBeDisabled();
 });
 
@@ -77,9 +77,57 @@ test('Settings Comparison persists an applied Snapshot folder and exports there,
  await page.getByRole('button',{name:'Open settings',exact:true}).click();const settings=page.getByRole('dialog',{name:'Workspace settings',exact:true});await settings.getByRole('tab',{name:'Comparison',exact:true}).click();
  const input=settings.getByRole('textbox',{name:'Comparison snapshot folder',exact:true}),apply=settings.getByRole('button',{name:'Apply Comparison snapshot folder',exact:true});
  await expect(input).toHaveValue('/explicit-test/snapshots');await input.fill('/chosen/snapshots');await apply.click();await expect(settings.getByLabel('Applied Comparison folder',{exact:true})).toContainText('/chosen/snapshots');await expect(apply).toBeDisabled();
- await settings.getByRole('button',{name:'Close settings',exact:true}).click();await loaded(page);await panel(page).getByRole('button',{name:'Snapshot',exact:true}).click();await expect(panel(page)).toContainText('/chosen/snapshots/');
+ await settings.getByRole('button',{name:'Close settings',exact:true}).click();await loaded(page);await panel(page).getByRole('button',{name:'Snapshot',exact:true}).click();await expect.poll(()=>page.evaluate(()=>(window as any).__testComparisonSnapshotPaths?.every((path:string)=>path.startsWith('/chosen/snapshots/')))).toBe(true);await expect(panel(page)).not.toContainText('/chosen/snapshots/');
  await reloadTestApp(page);await page.getByRole('button',{name:'Open settings',exact:true}).click();await settings.getByRole('tab',{name:'Comparison',exact:true}).click();await expect(input).toHaveValue('/chosen/snapshots');
  await input.fill('');await apply.click();await expect(input).toHaveValue('/explicit-test/snapshots');await settings.getByRole('button',{name:'Choose Comparison snapshot folder',exact:true}).click();await expect(settings.getByRole('alert')).toContainText('Native folder dialog unavailable');await expect(input).toBeEnabled();
+});
+
+const periodDialog=(page:Page)=>page.getByRole('dialog',{name:'Snapshot period',exact:true});
+const periodButton=(page:Page)=>page.getByRole('button',{name:'Snapshot period',exact:true});
+const periodRequests=(page:Page)=>page.evaluate(()=>(window as any).__testComparisonSnapshotPeriods());
+
+test('Snapshot period validates days, traps focus and exports hidden selected assets at the pinned four-chart cutoff',async({page})=>{
+ await openTestApp(page);await enter(page);await loaded(page);await legend(page,2,'BTC').click();await navigate(page,'Prev').click();await loaded(page);
+ const shown=await overview(page),groups=await groupCalls(page);await page.evaluate(()=>(window as any).__testComparisonSnapshotPeriodResult({exportedDays:3}));await periodButton(page).click();
+ const dialog=periodDialog(page),input=dialog.getByRole('spinbutton',{name:'Number of days',exact:true}),exportButton=dialog.getByRole('button',{name:'Export',exact:true});
+ await expect(input).toBeFocused();await expect(input).toHaveValue('28');await input.press('Shift+Tab');await expect(exportButton).toBeFocused();await exportButton.press('Tab');await expect(input).toBeFocused();
+ for(const value of ['0','1.5','367','']){await input.fill(value);await expect(exportButton).toBeDisabled();await expect(dialog.getByRole('alert')).toContainText('1 to 366');}
+ await input.fill('5');await exportButton.click();await expect(dialog).toContainText('3 of 5 days exported');await expect(dialog).toContainText('12 files.');await expect(dialog).toContainText(`${comparisonDate(shown.panels[0].lastClosedTime-86*day)} UTC`);
+ expect(await periodRequests(page)).toEqual([{requestId:expect.stringMatching(/^comparison-snapshot-/),view:{weeks:4,assets:['BTC','ETH','TON','HYPE','ZEN','APT','NEAR']},periods:[2,4,8,12],endTime:shown.panels[0].lastClosedTime,days:5}]);
+ await expect(dialog).toContainText('Dates without a shared starting candle');await expect(dialog).not.toContainText('/snapshots/');expect(await groupCalls(page)).toBe(groups);
+ await dialog.getByRole('button',{name:'Close',exact:true}).click();await expect(periodButton(page)).toBeFocused();await expect(legend(page,2,'BTC')).toHaveAttribute('aria-pressed','false');
+});
+
+test('Snapshot period uses the saved custom Single chart period and reports one file per day',async({page})=>{
+ await saved(page,26,['BTC','ETH']);await openTestApp(page);await enter(page);await loaded(page,[2,2,2,2]);await layout(page,'Single chart').click();await expect(page.getByTestId('comparison-chart')).toHaveCount(1);
+ await periodButton(page).click();const dialog=periodDialog(page);await dialog.getByRole('spinbutton',{name:'Number of days',exact:true}).fill('2');await dialog.getByRole('button',{name:'Export',exact:true}).click();
+ await expect(dialog).toContainText('2 of 2 days exported');await expect(dialog).toContainText('2 files.');expect((await periodRequests(page))[0]).toMatchObject({view:{weeks:26,assets:['BTC','ETH']},periods:[26],days:2});await dialog.press('Escape');await expect(dialog).toHaveCount(0);await expect(periodButton(page)).toBeFocused();
+});
+
+test('Snapshot period errors remain retryable and Cancel discards late completions',async({page})=>{
+ await openTestApp(page);await enter(page);await loaded(page);await page.evaluate(()=>(window as any).__testComparisonErrors({snapshotPeriod:'History unavailable'}));await periodButton(page).click();const dialog=periodDialog(page);
+ await dialog.getByRole('button',{name:'Export',exact:true}).click();await expect(dialog.getByRole('alert')).toHaveText('History unavailable');await expect(dialog.getByRole('button',{name:'Export',exact:true})).toBeEnabled();
+ await page.evaluate(()=>{(window as any).__testComparisonErrors({});(window as any).__testComparisonHoldNextSnapshotPeriod();});await dialog.getByRole('button',{name:'Export',exact:true}).click();await expect(dialog.getByRole('status')).toHaveText('Exporting snapshots…');
+ const id=(await periodRequests(page)).at(-1).requestId;await expect(panel(page)).toHaveAttribute('inert','');await dialog.getByRole('button',{name:'Cancel',exact:true}).click();await expect(dialog).toHaveCount(0);await expect(periodButton(page)).toBeFocused();await expect.poll(()=>page.evaluate(()=>(window as any).__testComparisonCancelled())).toContain(id);
+ await page.evaluate(id=>(window as any).__testComparisonReleaseSnapshotPeriod(id),id);await frames(page);await expect(dialog).toHaveCount(0);
+ await periodButton(page).click();await page.evaluate(()=>(window as any).__testComparisonHoldNextSnapshotPeriod());await dialog.getByRole('button',{name:'Export',exact:true}).click();const next=(await periodRequests(page)).at(-1).requestId;await dialog.press('Escape');await expect(dialog).toHaveCount(0);await expect.poll(()=>page.evaluate(()=>(window as any).__testComparisonCancelled())).toContain(next);await page.evaluate(id=>(window as any).__testComparisonReleaseSnapshotPeriod(id),next);
+});
+
+test('Snapshot period cancellation failure after a settled export restores retry rather than leaving busy state',async({page})=>{
+ await openTestApp(page);await enter(page);await loaded(page);await page.evaluate(()=>{
+  (window as any).__testComparisonHoldNextSnapshotPeriod();
+  const app=window.go!.main!.App!,original=app.CancelComparisonRequest;
+  app.CancelComparisonRequest=async(id:string)=>{if(!id.startsWith('comparison-snapshot-'))return original(id);(window as any).__testComparisonRejectSnapshotPeriod(id,'Export cancelled');await new Promise<void>(resolve=>setTimeout(resolve,0));throw Error('Cancellation bridge failed');};
+ });
+ await periodButton(page).click();const dialog=periodDialog(page);await dialog.getByRole('button',{name:'Export',exact:true}).click();await expect(dialog.getByRole('status')).toBeVisible();await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(dialog.getByRole('alert')).toContainText('Could not cancel export: Cancellation bridge failed');await expect(dialog.getByRole('button',{name:'Export',exact:true})).toBeEnabled();await expect(dialog.getByRole('spinbutton',{name:'Number of days',exact:true})).toBeEnabled();
+});
+
+test('Snapshot period cancels when settings suspends Comparison and late results cannot reopen it',async({page})=>{
+ await openTestApp(page);await enter(page);await loaded(page);await page.evaluate(()=>(window as any).__testComparisonHoldNextSnapshotPeriod());await periodButton(page).click();await periodDialog(page).getByRole('button',{name:'Export',exact:true}).click();const id=(await periodRequests(page))[0].requestId;
+ // A host shortcut may open settings while the modal owns physical input.
+ await page.getByRole('button',{name:'Open settings',exact:true}).evaluate((element:HTMLButtonElement)=>element.click());const settings=page.getByRole('dialog',{name:'Workspace settings',exact:true});await expect(settings).toBeVisible();await expect(periodDialog(page)).toHaveCount(0);await expect.poll(()=>page.evaluate(()=>(window as any).__testComparisonCancelled())).toContain(id);
+ await page.evaluate(id=>(window as any).__testComparisonReleaseSnapshotPeriod(id),id);await settings.getByRole('button',{name:'Close settings',exact:true}).click();await loaded(page);await expect(periodDialog(page)).toHaveCount(0);await expect(periodButton(page)).toBeEnabled();
 });
 
 test('default overview uses one shared close history for ordered 2/4/8/12-week charts in a responsive 2x2 grid',async({page},testInfo)=>{

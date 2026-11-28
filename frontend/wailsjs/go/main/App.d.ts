@@ -264,3 +264,5 @@ export function ConfigureComparisonSnapshotDirectory(arg1:string):Promise<string
 export function ChooseComparisonSnapshotDirectory():Promise<string>;
 
 export function ExportComparisonSnapshots(arg1:Array<comparison.Result>):Promise<Array<string>>;
+
+export function ExportComparisonSnapshotPeriod(arg1:string,arg2:comparison.View,arg3:Array<number>,arg4:number,arg5:number):Promise<comparison.SnapshotPeriodResult>;

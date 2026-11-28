@@ -86,17 +86,19 @@ type page struct {
 }
 type request struct{ cancel context.CancelFunc }
 type Manager struct {
-	mu          sync.Mutex
-	opts        Options
-	ctx         context.Context
-	cancel      context.CancelFunc
-	closed      bool
-	wg          sync.WaitGroup
-	requests    map[string]*request
-	catalogGate chan struct{}
-	catalog     Catalog
-	catalogAt   time.Time
-	pages       map[pageKey]page
+	mu                sync.Mutex
+	opts              Options
+	ctx               context.Context
+	cancel            context.CancelFunc
+	closed            bool
+	wg                sync.WaitGroup
+	requests          map[string]*request
+	snapshotRequests  map[string]*request
+	snapshotCancelled map[string]time.Time
+	catalogGate       chan struct{}
+	catalog           Catalog
+	catalogAt         time.Time
+	pages             map[pageKey]page
 }
 
 func New(profile string, source Source) *Manager {
@@ -107,7 +109,7 @@ func NewWithOptions(opts Options) *Manager {
 		opts.Now = time.Now
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Manager{opts: opts, ctx: ctx, cancel: cancel, requests: map[string]*request{}, catalogGate: make(chan struct{}, 1), pages: map[pageKey]page{}}
+	return &Manager{opts: opts, ctx: ctx, cancel: cancel, requests: map[string]*request{}, snapshotRequests: map[string]*request{}, snapshotCancelled: map[string]time.Time{}, catalogGate: make(chan struct{}, 1), pages: map[pageKey]page{}}
 }
 func DefaultView() View {
 	return View{Weeks: 4, Assets: []string{"BTC", "ETH", "TON", "HYPE", "ZEN", "APT", "NEAR"}}
@@ -478,7 +480,32 @@ func seriesFromCloses(asset Asset, byTime map[int64]domain.Candle, from, last in
 func (m *Manager) Cancel(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Wails may deliver Cancel before the export invocation registers its owner.
+	// Keep bounded, short-lived cancellation evidence so it cannot start writing
+	// after its initiating dialog/screen has already gone away.
+	if len(id) > 0 && len(id) <= 96 {
+		now := m.opts.Now()
+		for key, at := range m.snapshotCancelled {
+			if now.Sub(at) > 10*time.Minute {
+				delete(m.snapshotCancelled, key)
+			}
+		}
+		if _, found := m.snapshotCancelled[id]; !found && len(m.snapshotCancelled) >= 256 {
+			var oldest string
+			var oldestAt time.Time
+			for key, at := range m.snapshotCancelled {
+				if oldestAt.IsZero() || at.Before(oldestAt) {
+					oldest, oldestAt = key, at
+				}
+			}
+			delete(m.snapshotCancelled, oldest)
+		}
+		m.snapshotCancelled[id] = now
+	}
 	if current := m.requests[id]; current != nil {
+		current.cancel()
+	}
+	if current := m.snapshotRequests[id]; current != nil {
 		current.cancel()
 	}
 }
