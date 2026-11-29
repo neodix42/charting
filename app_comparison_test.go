@@ -220,3 +220,37 @@ func TestComparisonSnapshotPeriodFacadeKeepsCancellationAndExportsFiles(t *testi
 		}
 	}
 }
+
+func TestComparisonSnapshotPeriodCheckFacadeAccepts500DaysWithoutExporting(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "workspace.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var calls, streams atomic.Int32
+	service := market.New(market.Options{Factory: func(provider string) (exchange.Adapter, error) {
+		calls.Add(1)
+		return &comparisonDCRAdapter{provider: provider, streams: &streams}, nil
+	}})
+	defer service.Close()
+	app := &App{store: store, market: service, ctx: context.Background()}
+	view := comparison.View{Weeks: 12, Assets: []string{"BTC"}}
+	app.CancelComparisonRequest("comparison-snapshot-check-before-registration")
+	if app.comparison == nil {
+		t.Fatal("check cancellation did not initialize its lazy owner")
+	}
+	defer app.comparison.Close()
+	if _, err = app.CheckComparisonSnapshotPeriod("comparison-snapshot-check-before-registration", view, []int{2, 4, 8, 12}, 0, 500); !errors.Is(err, context.Canceled) || calls.Load() != 0 {
+		t.Fatal("cancelled check started providers", err)
+	}
+	r, err := app.CheckComparisonSnapshotPeriod("comparison-snapshot-check-facade", view, []int{2, 4, 8, 12}, 0, 500)
+	if err != nil || r.RequestedDays != 500 || r.EligibleDays != 500 || r.ChartWeeks != 12 || r.LastEndTime-r.RequiredStartTime != 583*86400 || len(r.Assets) != 1 || r.Assets[0].MissingDays != 0 {
+		t.Fatal(r, err)
+	}
+	if _, err = app.ExportComparisonSnapshotPeriod("comparison-snapshot-still-bounded", view, []int{2, 4, 8, 12}, 0, 500); err == nil {
+		t.Fatal("history check lifted the export batch limit")
+	}
+	if _, err = os.Stat(filepath.Join(store.Directory(), "snapshots")); !os.IsNotExist(err) || streams.Load() != 0 || service.Diagnostics().ActiveLeases != 0 {
+		t.Fatal("coverage exported files or opened a stream", err)
+	}
+}

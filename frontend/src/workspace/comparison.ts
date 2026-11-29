@@ -9,6 +9,9 @@ export interface ComparisonSeries {asset:ComparisonAsset;points:ComparisonPoint[
 export interface ComparisonResult {requestId:string;weeks:number;baselineTime:number;lastClosedTime:number;asOf:number;series:ComparisonSeries[];warnings:string[]}
 export interface ComparisonOverview {requestId:string;panels:ComparisonResult[]}
 export interface ComparisonSnapshotPeriodResult {requestedDays:number;exportedDays:number;fileCount:number;commonStartTime:number;firstEndTime:number;lastEndTime:number}
+export interface ComparisonSnapshotAssetCoverage {asset:ComparisonAsset;availableDays:number;missingDays:number;excludedDays:number;firstAvailableTime?:number;lastAvailableTime?:number;error?:string}
+export interface ComparisonSnapshotPeriodCoverage {requestedDays:number;requiredStartTime:number;lastEndTime:number;chartWeeks:number;eligibleDays:number;assets:ComparisonSnapshotAssetCoverage[]}
+export const COMPARISON_MAX_SNAPSHOT_DAYS=366,COMPARISON_MAX_HISTORY_DAYS=3650;
 export const COMPARISON_OVERVIEW_WEEKS=[2,4,8,12] as const;
 export interface ComparisonBackend {
  GetComparisonView():Promise<ComparisonView>;
@@ -23,6 +26,7 @@ export interface ComparisonBackend {
  ChooseComparisonSnapshotDirectory():Promise<string>;
  ExportComparisonSnapshots(panels:ComparisonResult[]):Promise<string[]>;
  ExportComparisonSnapshotPeriod(requestId:string,view:ComparisonView,periods:number[],endTime:number,days:number):Promise<ComparisonSnapshotPeriodResult>;
+ CheckComparisonSnapshotPeriod(requestId:string,view:ComparisonView,periods:number[],endTime:number,days:number):Promise<ComparisonSnapshotPeriodCoverage>;
  CancelComparisonRequest(requestId:string):Promise<void>;
 }
 export const defaultComparisonView=():ComparisonView=>({weeks:4,assets:['BTC','ETH','TON','HYPE','ZEN','APT','NEAR']});

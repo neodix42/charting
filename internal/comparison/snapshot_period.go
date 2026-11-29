@@ -11,6 +11,7 @@ import (
 )
 
 const MaxSnapshotDays = 366
+const MaxSnapshotHistoryDays = 3650
 
 type SnapshotPeriodResult struct {
 	RequestedDays   int   `json:"requestedDays"`
@@ -21,27 +22,31 @@ type SnapshotPeriodResult struct {
 	LastEndTime     int64 `json:"lastEndTime"`
 }
 
-// ExportSnapshotPeriod freezes sources and reads the union of all requested
-// windows once, then rebases each shifted window from actual daily closes.
-func (m *Manager) ExportSnapshotPeriod(parent context.Context, id string, value View, periods []int, endTime int64, days int) (SnapshotPeriodResult, error) {
-	var result SnapshotPeriodResult
+type snapshotPeriodPlan struct {
+	view            View
+	now, from, last int64
+	maxWeeks        int
+}
+
+func (m *Manager) planSnapshotPeriod(id string, value View, periods []int, endTime int64, days, maxDays int) (snapshotPeriodPlan, error) {
+	var plan snapshotPeriodPlan
 	view, err := normalizeView(value)
 	if err != nil {
-		return result, err
+		return plan, err
 	}
-	if days < 1 || days > MaxSnapshotDays {
-		return result, fmt.Errorf("Snapshot period requires 1–%d whole days", MaxSnapshotDays)
+	if days < 1 || days > maxDays {
+		return plan, fmt.Errorf("Snapshot period requires 1–%d whole days", maxDays)
 	}
 	if len(id) == 0 || len(id) > 96 || len(view.Assets) == 0 {
-		return result, errors.New("Snapshot period requires a request identity and at least one asset")
+		return plan, errors.New("Snapshot period requires a request identity and at least one asset")
 	}
 	if len(periods) != 1 && len(periods) != 4 {
-		return result, errors.New("Snapshot period requires one chart or the four overview periods")
+		return plan, errors.New("Snapshot period requires one chart or the four overview periods")
 	}
 	maxWeeks := 0
 	for i, weeks := range periods {
 		if weeks < 1 || weeks > MaxWeeks || len(periods) == 4 && weeks != []int{2, 4, 8, 12}[i] {
-			return result, errors.New("Invalid Snapshot period chart lengths")
+			return plan, errors.New("Invalid Snapshot period chart lengths")
 		}
 		if weeks > maxWeeks {
 			maxWeeks = weeks
@@ -50,7 +55,7 @@ func (m *Manager) ExportSnapshotPeriod(parent context.Context, id string, value 
 	now := m.opts.Now().UTC().Unix()
 	latest := now - now%day - day
 	if endTime < 0 || endTime%day != 0 || endTime > latest {
-		return result, errors.New("Snapshot period end date must be a completed UTC day")
+		return plan, errors.New("Snapshot period end date must be a completed UTC day")
 	}
 	last := endTime
 	if last == 0 {
@@ -58,28 +63,30 @@ func (m *Manager) ExportSnapshotPeriod(parent context.Context, id string, value 
 	}
 	from := last - int64(maxWeeks*7+days-1)*day
 	if from < 0 {
-		return result, errors.New("Snapshot period cannot extend before 1970-01-01 UTC")
+		return plan, errors.New("Snapshot period cannot extend before 1970-01-01 UTC")
 	}
+	plan = snapshotPeriodPlan{view: view, now: now, from: from, last: last, maxWeeks: maxWeeks}
+	return plan, nil
+}
+
+// snapshotOperation shares cancellation ownership between checks and exports.
+// It does not inspect the Snapshot folder, so checks require no writable storage.
+func (m *Manager) snapshotOperation(parent context.Context, id string) (context.Context, context.CancelFunc, func(), error) {
 	if parent == nil {
 		parent = context.Background()
 	}
 	m.mu.Lock()
 	if at, cancelled := m.snapshotCancelled[id]; cancelled && m.opts.Now().Sub(at) <= 10*time.Minute {
 		m.mu.Unlock()
-		return result, context.Canceled
+		return nil, nil, nil, context.Canceled
 	}
 	if m.closed {
 		m.mu.Unlock()
-		return result, errors.New("comparison is closed")
+		return nil, nil, nil, errors.New("comparison is closed")
 	}
 	if len(m.snapshotRequests) != 0 {
 		m.mu.Unlock()
-		return result, errors.New("A Snapshot period export is already running")
-	}
-	directory, err := m.snapshotDirectory()
-	if err != nil {
-		m.mu.Unlock()
-		return result, err
+		return nil, nil, nil, errors.New("A Snapshot period export or history check is already running")
 	}
 	// Public history uses existing provider pacing and cancellation. Allow one
 	// bounded five-minute batch rather than restarting a deadline for each day.
@@ -89,7 +96,7 @@ func (m *Manager) ExportSnapshotPeriod(parent context.Context, id string, value 
 	m.snapshotRequests[id] = current
 	m.wg.Add(1)
 	m.mu.Unlock()
-	defer func() {
+	return ctx, cancel, func() {
 		stop()
 		cancel()
 		m.mu.Lock()
@@ -98,7 +105,39 @@ func (m *Manager) ExportSnapshotPeriod(parent context.Context, id string, value 
 		}
 		m.mu.Unlock()
 		m.wg.Done()
-	}()
+	}, nil
+}
+
+func snapshotEndpointAvailable(history map[int64]domain.Candle, end int64, periods []int) bool {
+	if _, ok := history[end]; !ok {
+		return false
+	}
+	for _, weeks := range periods {
+		if _, ok := history[end-int64(weeks*7)*day]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// ExportSnapshotPeriod freezes sources and reads the union of all requested
+// windows once, then rebases each shifted window from actual daily closes.
+func (m *Manager) ExportSnapshotPeriod(parent context.Context, id string, value View, periods []int, endTime int64, days int) (SnapshotPeriodResult, error) {
+	var result SnapshotPeriodResult
+	plan, err := m.planSnapshotPeriod(id, value, periods, endTime, days, MaxSnapshotDays)
+	if err != nil {
+		return result, err
+	}
+	ctx, cancel, done, err := m.snapshotOperation(parent, id)
+	if err != nil {
+		return result, err
+	}
+	defer done()
+	directory, err := m.SnapshotDirectory()
+	if err != nil {
+		return result, err
+	}
+	view, now, from, last, maxWeeks := plan.view, plan.now, plan.from, plan.last, plan.maxWeeks
 	catalog, err := m.loadCatalog(ctx)
 	if err != nil {
 		return result, err
@@ -165,17 +204,8 @@ func (m *Manager) ExportSnapshotPeriod(parent context.Context, id string, value 
 		end := last - int64(offset)*day
 		valid := true
 		for _, history := range histories {
-			if _, ok := history[end]; !ok {
+			if !snapshotEndpointAvailable(history, end, periods) {
 				valid = false
-				break
-			}
-			for _, weeks := range periods {
-				if _, ok := history[end-int64(weeks*7)*day]; !ok {
-					valid = false
-					break
-				}
-			}
-			if !valid {
 				break
 			}
 		}

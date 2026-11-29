@@ -33,6 +33,8 @@ export function CancelScreenerEnrichment():Promise<screener.EnrichmentInfo>;
 
 export function CancelScreenerRefresh():Promise<screener.RefreshInfo>;
 
+export function CheckComparisonSnapshotPeriod(arg1:string,arg2:comparison.View,arg3:Array<number>,arg4:number,arg5:number):Promise<comparison.SnapshotPeriodCoverage>;
+
 export function CheckScreenerLiveAlert(arg1:string):Promise<screener.LiveAlertsInfo>;
 
 export function CheckScreenerLiveAlerts():Promise<screener.LiveAlertsInfo>;

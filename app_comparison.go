@@ -161,3 +161,11 @@ func (a *App) ExportComparisonSnapshotPeriod(requestID string, view comparison.V
 	}
 	return manager.ExportSnapshotPeriod(ctx, requestID, view, periods, endTime, days)
 }
+
+func (a *App) CheckComparisonSnapshotPeriod(requestID string, view comparison.View, periods []int, endTime int64, days int) (comparison.SnapshotPeriodCoverage, error) {
+	manager, ctx, err := a.comparisonService()
+	if err != nil {
+		return comparison.SnapshotPeriodCoverage{}, err
+	}
+	return manager.CheckSnapshotPeriod(ctx, requestID, view, periods, endTime, days)
+}

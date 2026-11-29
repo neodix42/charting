@@ -42,6 +42,10 @@ export function CancelScreenerRefresh() {
   return window['go']['main']['App']['CancelScreenerRefresh']();
 }
 
+export function CheckComparisonSnapshotPeriod(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['CheckComparisonSnapshotPeriod'](arg1, arg2, arg3, arg4, arg5);
+}
+
 export function CheckScreenerLiveAlert(arg1) {
   return window['go']['main']['App']['CheckScreenerLiveAlert'](arg1);
 }
