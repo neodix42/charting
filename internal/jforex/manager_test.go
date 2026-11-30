@@ -911,7 +911,10 @@ func TestBridgeHelperProcess(t *testing.T) {
 			_ = json.Unmarshal(request["password"], &password)
 			var pin string
 			_ = json.Unmarshal(request["pin"], &pin)
-			if scenario == "error" || scenario == "pin" && (!challenge || pin != "image-code") || scenario == "disconnected-on-retest" && connections > 1 {
+			if connections == 1 && (scenario == "offline-once" || scenario == "restricted-once") {
+				kind := strings.TrimSuffix(scenario, "-once")
+				_ = encoder.Encode(map[string]any{"id": id, "ok": false, "error": map[string]any{"kind": kind, "message": "Explicit non-authentication fixture failure"}})
+			} else if scenario == "error" || scenario == "authentication-once" && connections == 1 || scenario == "pin" && (!challenge || pin != "image-code") || scenario == "disconnected-on-retest" && connections > 1 {
 				_ = encoder.Encode(map[string]any{"id": id, "ok": false, "error": map[string]any{"kind": "authentication", "message": "Rejected " + username + " " + password + " " + pin}})
 			} else {
 				respond(id, map[string]any{"connected": true, "instrumentCount": 2})

@@ -65,6 +65,7 @@ type Manager struct {
 	prepare            func(context.Context) error
 	process            *bridgeProcess
 	authenticated      bool
+	authRejection      error
 	online             bool
 	instrumentCount    int
 	catalogLoaded      bool
@@ -171,6 +172,7 @@ func (m *Manager) Configure(request Settings) (Info, error) {
 	m.closeChartCacheLocked()
 	m.chartCacheError = ""
 	m.authenticated = false
+	m.authRejection = nil
 	m.online = false
 	m.instrumentCount = 0
 	m.lastError = ""
@@ -262,6 +264,17 @@ func (m *Manager) ensure(ctx context.Context, login bool, pin string, force bool
 		m.mu.Unlock()
 		return nil, &exchange.Error{Kind: "restricted", Message: "Configure a Dukascopy JForex username and password in Settings → Dukascopy before opening a Dukascopy chart"}
 	}
+	if login {
+		if force {
+			// Only an explicit connection test or changed credentials may retry
+			// a rejected account; queued downloads must not resubmit its login.
+			m.authRejection = nil
+		} else if m.authRejection != nil {
+			err := m.authRejection
+			m.mu.Unlock()
+			return nil, err
+		}
+	}
 	p := m.process
 	if p != nil {
 		select {
@@ -335,6 +348,11 @@ func (m *Manager) ensure(ctx context.Context, login bool, pin string, force bool
 		}
 		m.mu.Lock()
 		m.holdUntil = time.Now().Add(2 * time.Minute)
+		var rejection *bridgeAuthenticationError
+		if errors.As(err, &rejection) {
+			m.authenticated = false
+			m.authRejection = err
+		}
 		m.mu.Unlock()
 		return nil, err
 	}
@@ -343,6 +361,7 @@ func (m *Manager) ensure(ctx context.Context, login bool, pin string, force bool
 	}
 	m.mu.Lock()
 	m.authenticated = true
+	m.authRejection = nil
 	m.online = true
 	m.instrumentCount = result.InstrumentCount
 	m.lastError = ""

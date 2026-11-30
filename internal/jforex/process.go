@@ -21,6 +21,13 @@ type bridgeError struct {
 	Message string `json:"message"`
 }
 
+// Keep the bridge's explicit authentication rejection distinguishable from
+// other restricted errors while retaining the public exchange error contract.
+type bridgeAuthenticationError struct{ cause *exchange.Error }
+
+func (e *bridgeAuthenticationError) Error() string { return e.cause.Error() }
+func (e *bridgeAuthenticationError) Unwrap() error { return e.cause }
+
 type bridgeMessage struct {
 	ID             string          `json:"id"`
 	OK             bool            `json:"ok"`
@@ -200,7 +207,11 @@ func (p *bridgeProcess) call(ctx context.Context, request map[string]any, destin
 			if message.Error == nil {
 				return errors.New("The JForex bridge rejected a request")
 			}
-			return &exchange.Error{Kind: errorKind(message.Error.Kind), Message: p.redact(message.Error.Message)}
+			providerError := &exchange.Error{Kind: errorKind(message.Error.Kind), Message: p.redact(message.Error.Message)}
+			if message.Error.Kind == "authentication" {
+				return &bridgeAuthenticationError{cause: providerError}
+			}
+			return providerError
 		}
 		if destination != nil && json.Unmarshal(message.Result, destination) != nil {
 			return errors.New("The JForex bridge returned an invalid response")

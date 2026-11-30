@@ -1,6 +1,7 @@
 package cryptodesk.jforex;
 
 import com.dukascopy.api.*;
+import com.dukascopy.api.impl.connect.AuthorizationClient.AuthorizationServerResponseCode;
 import com.dukascopy.api.instrument.IFinancialInstrument;
 import com.dukascopy.api.instrument.IMarketInfo;
 import com.dukascopy.api.system.*;
@@ -32,6 +33,7 @@ public final class Bridge implements AutoCloseable {
     static final long TICK_EXPORT_MAX_BYTES = 64L * 1024 * 1024;
     static final long TICK_HISTORY_TIMEOUT_MILLIS = 120_000;
     static final String NATIVE_DOWNLOAD_TIMEOUT = "JForex native daily download timed out. Completed history is retained; retry to resume.";
+    private static final String LOGIN_REJECTED = "JForex rejected the saved login. Open Settings → Dukascopy, verify the username, password and Demo/Live environment, then click Test connection before resuming downloads. Live accounts may require authorizing this IP in JForex.";
     // Read-only planning may use an actual last quote over a market closure.
     // Execution and maximum-size calculations retain their 30-second limit.
     static final long REFERENCE_QUOTE_MAX_AGE = 14L * 86_400_000;
@@ -394,7 +396,7 @@ public final class Bridge implements AutoCloseable {
             response.add("result", JSON.toJsonTree(result)); return response;
         } catch (Failure ex) { return failure(id, ex.kind, ex.getMessage()); }
         catch (JFAuthenticationException ex) {
-            return failure(id, "authentication", "JForex rejected the credentials or this IP address. Verify the Demo/Live environment. Live accounts may require authorizing this IP in JForex before connecting.");
+            return failure(id, "authentication", LOGIN_REJECTED);
         } catch (JFVersionException ex) { return failure(id, "restricted", "This JForex SDK version was rejected by the server. Update CryptoDesk."); }
         catch (Exception ex) { return failure(id, "offline", "JForex could not complete the request. Check the connection, account permissions and JForex service availability."); }
     }
@@ -441,8 +443,24 @@ public final class Bridge implements AutoCloseable {
         // startup fails. Retry that startup on the existing authenticated SDK
         // session rather than attempting a second login (and invalidating PIN).
         if (!client.isConnected()) {
-            if (pin.isBlank()) client.connect(endpoint, username, password);
-            else client.connect(endpoint, username, password, pin);
+            try {
+                if (pin.isBlank()) client.connect(endpoint, username, password);
+                else client.connect(endpoint, username, password, pin);
+            } catch (JFException error) {
+                // SDK 3.6.51 authenticate throws plain JFException for server
+                // rejections, including shifted codes such as 801. Match its
+                // fixed enum messages only here; never publish raw diagnostics
+                // or classify the separate "no server response" I/O failure
+                // as invalid credentials.
+                if (loginResponse(error, AuthorizationServerResponseCode.AUTHENTICATION_AUTHORIZATION_ERROR)
+                        || loginResponse(error, AuthorizationServerResponseCode.BAD_CREDENTIALS))
+                    throw new Failure("authentication", LOGIN_REJECTED);
+                if (loginResponse(error, AuthorizationServerResponseCode.ACCOUNT_LOCKED_ERROR))
+                    throw new Failure("authentication", "JForex reports that this account is locked. Resolve the lock with Dukascopy, then open Settings → Dukascopy and click Test connection before resuming downloads.");
+                if (loginResponse(error, AuthorizationServerResponseCode.ORIGIN_NOT_ALLOWED_ERROR))
+                    throw new Failure("authentication", "JForex rejected access from this IP address. Check the account's allowed IPs, then open Settings → Dukascopy and click Test connection before resuming downloads.");
+                throw error;
+            }
         }
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(35);
         while (!client.isConnected() && System.nanoTime() < deadline && !closing) Thread.sleep(100);
@@ -455,6 +473,11 @@ public final class Bridge implements AutoCloseable {
         if (!strategyReady.await(15, TimeUnit.SECONDS) || context == null) throw new Failure("offline", "JForex data strategy did not become ready");
         connectedOnce = true;
         return Map.of("connected", true, "instrumentCount", available.size());
+    }
+
+    private static boolean loginResponse(JFException error, AuthorizationServerResponseCode code) {
+        String message = error.getMessage(), prefix = code.getMessage() + ". Error: ";
+        return message != null && message.startsWith(prefix) && message.substring(prefix.length()).matches("-?[0-9]{1,10}");
     }
 
     private Object captcha(JsonObject request) throws Exception {

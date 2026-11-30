@@ -201,6 +201,7 @@ public final class BridgeTest {
             JsonObject login = request("connect"); login.addProperty("username", "fake-user"); login.addProperty("password", "never-log-secret"); login.addProperty("environment", "demo"); login.addProperty("cacheDirectory", cache.toString());
             String error = bridge.handle(login).toString(); check(!error.contains("never-log-secret") && !error.contains("fake-user"), "SDK failures must not disclose credentials");
         }
+        BridgeAuthenticationTest.run();
         AtomicBoolean retryConnected = new AtomicBoolean();
         AtomicInteger loginCalls = new AtomicInteger(), strategyCalls = new AtomicInteger();
         IClient startupFailure = fake(IClient.class, (method, values) -> switch (method) {

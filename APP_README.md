@@ -71,7 +71,7 @@ If your configured desktop folder exists, installation also creates an executabl
 
 Run the installer again after rebuilding or downloading an updated archive, then close and reopen CryptoDesk. If an existing pinned taskbar entry retains an old icon, unpin it and pin the newly installed **CryptoDesk** application entry. Installation does not start the app. Source-checkout equivalent: `scripts/install-user.sh --dry-run` after building.
 
-## Downloads and release versions
+## Downloads and release versions;
 
 The main [README](https://github.com/neodix42/charting#download) links to the [latest release](https://github.com/neodix42/charting/releases/latest). Pushing commits to `main` runs the [release workflow](.github/workflows/release.yml): build the standard Linux archive and Windows ZIP, assign `v0.1.0` initially and increment subsequent patch tags, verify package contents, architecture, version and provenance, then publish both versioned packages together. Test suites run separately and do not gate publication. `SHA256SUMS` verifies the archives and `release.json` records their version, source commit and hashes. Historical completed releases, including older bundled Linux downloads, remain preserved and checksum-verified. The workflow assumes `main` is the default branch. Superseded queued commits or older workflow contents are skipped in favor of the newer push; a workflow change during a build stops publication before remote writes.
 
