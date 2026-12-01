@@ -19,7 +19,7 @@ type Indicator struct {
 	// Omission keeps the default layout and the original shape of legacy exports.
 	PaneStretchFactor *float64 `json:"paneStretchFactor,omitempty"`
 	// Visibility controls plotted components without changing their calculation.
-	// Omitted keys remain visible, preserving the appearance of legacy charts.
+	// Omitted keys remain visible, including newly added default components.
 	Visibility map[string]bool `json:"visibility,omitempty"`
 }
 
@@ -45,7 +45,7 @@ func validateIndicator(i Indicator) error {
 		allowed := false
 		switch i.Type {
 		case "ichimoku":
-			allowed = member(plot, "conversion", "base", "spanA", "spanB", "lagging", "cloud")
+			allowed = member(plot, "conversion", "base", "spanA", "spanB", "lagging", "cloud", "midpoint")
 		case "macd":
 			allowed = member(plot, "macd", "signal", "histogram", "zero")
 		}

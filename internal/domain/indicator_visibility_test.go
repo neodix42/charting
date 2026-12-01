@@ -19,7 +19,7 @@ func visibilityWorkspace(kind string) Workspace {
 
 func TestIndicatorVisibilityRoundTripAndLegacyOmission(t *testing.T) {
 	for kind, keys := range map[string][]string{
-		"ichimoku": {"conversion", "base", "spanA", "spanB", "lagging", "cloud"},
+		"ichimoku": {"conversion", "base", "spanA", "spanB", "lagging", "cloud", "midpoint"},
 		"macd":     {"macd", "signal", "histogram", "zero"},
 	} {
 		t.Run(kind, func(t *testing.T) {
@@ -63,7 +63,7 @@ func TestIndicatorVisibilityRoundTripAndLegacyOmission(t *testing.T) {
 func TestIndicatorVisibilityRejectsWrongIndicatorAndUnknownComponents(t *testing.T) {
 	for _, test := range []struct{ kind, key string }{
 		{"ichimoku", "signal"}, {"ichimoku", "displacement"}, {"ichimoku", "Base"},
-		{"macd", "base"}, {"macd", "slow"}, {"macd", "Histogram"},
+		{"macd", "base"}, {"macd", "slow"}, {"macd", "Histogram"}, {"macd", "midpoint"},
 		{"sma", "period"}, {"ema", "ema"}, {"low", "low"}, {"high", "high"},
 	} {
 		t.Run(test.kind+"/"+test.key, func(t *testing.T) {

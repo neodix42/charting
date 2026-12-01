@@ -1,5 +1,20 @@
 # Implementation status — updated 2026-12-01
 
+## Default dashed Ichimoku cloud midpoint — 2026-12-01
+
+Ichimoku now includes a default-visible **1 px dashed midpoint** at `(cloud top + cloud bottom) / 2`. The renderer derives it from the existing paired cloud values, using the same warm-up and projected timestamps; crossings, loaded market gaps, parameter changes and candle corrections stay aligned. It uses the indicator's primary color and updates in the existing chart/series lifecycle. The cloud primitive remains attached to its original span-A host. Midpoint visibility is independent of fill/outlines, and clearing it removes its values and projected timestamps when every component is hidden.
+
+The normal individual/shared dialogs expose **Show cloud midpoint**. Omitted visibility keys enable it for new and saved indicators; an explicit opt-out persists through normal saved state/JSON. Go component validation and the portable Ichimoku schema accept the new boolean key without changing the workspace version or indicator calculation parameters. Existing non-Ichimoku indicators, subscription ownership and enrichment CSV formulas are unchanged.
+
+Validation passed:
+
+- Frontend typecheck/lint and **415 unit tests**, including hand-calculated midpoint values, cloud span crossings, partial warm-up, projection alignment, live corrections, default/independent visibility, color changes, stable series ownership and cleanup.
+- **26 browser cases** across indicator visibility/configuration/widths, manual scales and right-gap restoration. Actual canvas checks verify default midpoint rendering for a legacy configuration, midpoint-only display, opt-out/reload/re-enable behavior, shared controls, all-hidden restoration and no additional feed attachments. Inspected screenshots: `.tools/verification/ichimoku-midpoint-only.png` and `.tools/verification/indicators-all.png`.
+- `go test -race ./internal/domain ./internal/storage`, root bindings and native production-tagged root tests; domain/storage vet and `git diff --check`. Portable JSON schema validation accepts legacy/default and true/false midpoint flags while rejecting invalid values and unknown components.
+- Production frontend build (through the browser runner) and native binary build: `source scripts/common.sh; require_native; run_native_go build -tags 'production webkit2_41' -o .tools/ichimoku-midpoint-build/cryptodesk .`. Logs: `.tools/verification/ichimoku-midpoint-*`.
+
+No live provider/account call, user-profile mutation or native desktop GUI launch was performed. Rebuild/restart the desktop app to load the new default.
+
 ## Price-only 90-Day Rotation — 2026-12-01
 
 The user explicitly removed volume as a Rotation requirement. The signal audit and shared execution/stop-price checks now validate timestamp/OHLC integrity on a local candle copy without consulting volume. Dated quote-to-USD conversions use the same price-only rule through existing Comparison retrieval/paging. Zero or unavailable volume contributes a usable daily close, and volume-only malformed fields in supplied strategy observations cannot change the ranking. Provider observations are not mutated; shared domain/chart/cache and Snapshot/export OHLCV validation retain their previous contract. This supersedes the volume-specific eligibility statements in the earlier Rotation entries below.

@@ -7,13 +7,14 @@ import {openTestApp,reloadTestApp} from './helpers/testApp';
 const ichimokuComponents=[
  ['conversion','Show conversion line'],['base','Show base line'],['spanA','Show leading span A'],
  ['spanB','Show leading span B'],['lagging','Show lagging line'],['cloud','Show cloud fill'],
+ ['midpoint','Show cloud midpoint'],
 ] as const;
 const macdComponents=[['macd','Show MACD line'],['signal','Show signal line'],['histogram','Show histogram'],['zero','Show zero line']] as const;
 const savedWorkspace=(page:Page):Promise<Workspace>=>page.evaluate(()=>(window as any).__testWorkspace());
 const savedIndicator=async(page:Page,type:IndicatorConfig['type'],index=0)=>(await savedWorkspace(page)).tabs[0].charts[index].indicators!.find(indicator=>indicator.type===type)!;
 const saved=async(page:Page)=>expect(page.getByRole('button',{name:'All changes saved',exact:true})).toBeVisible();
 // Read the actual composited plot canvases rather than persisted flags or chart
-// internals. The primary magenta and fixed base red are distinct from fixture
+// internals. Conversion and midpoint use primary magenta; fixed base red is distinct from fixture
 // candles, grid and text; allow a few RGB units for stroke antialiasing.
 const ichimokuPixels=(page:Page)=>page.getByTestId('chart-cell').first().getByTestId('chart-canvas').locator('canvas').evaluateAll(canvases=>{
  const counts={conversion:0,base:0},colours={conversion:[204,0,255],base:[216,95,104]};
@@ -33,7 +34,7 @@ async function expectIchimokuPixels(page:Page,keys:readonly string[]){
  await page.mouse.move(0,0);
  await expect.poll(async()=>{
   const pixels=await ichimokuPixels(page);
-  return (keys.includes('conversion')?pixels.conversion>8:pixels.conversion===0)&&(keys.includes('base')?pixels.base>8:pixels.base===0);
+  return (keys.includes('conversion')||keys.includes('midpoint')?pixels.conversion>8:pixels.conversion===0)&&(keys.includes('base')?pixels.base>8:pixels.base===0);
  },{message:`Only selected Ichimoku strokes should be painted: ${keys.join(', ')||'none'}`}).toBe(true);
 }
 async function seed(page:Page,workspace:Workspace){
@@ -54,6 +55,25 @@ const editIchimoku=async(page:Page,index=0)=>{
  await page.getByTestId('chart-cell').nth(index).getByRole('button',{name:'Edit Ichimoku Cloud (9, 26, 52, 26)',exact:true}).click();
  return page.getByRole('dialog',{name:'Ichimoku Cloud parameters',exact:true});
 };
+
+test('legacy Ichimoku shows its dashed cloud midpoint by default and remembers an explicit opt-out',async({page},testInfo)=>{
+ const workspace=structuredClone(starter) as Workspace;
+ const visibility={conversion:false,base:false,spanA:false,spanB:false,lagging:false,cloud:false};
+ workspace.tabs[0].charts[0].indicators=[{id:'10000000-0000-4000-8000-000000000003',type:'ichimoku',parameters:{conversion:9,base:26,spanB:52,displacement:26},color:'#cc00ff',visibility}];
+ await seed(page,workspace);await expectIchimokuPixels(page,['midpoint']);
+ expect((await savedIndicator(page,'ichimoku')).visibility).toEqual(visibility);
+ const attachments=await page.evaluate(()=>(window as any).__testAttachCount());
+ let dialog=await editIchimoku(page);await expect(dialog.getByRole('checkbox',{name:'Show cloud midpoint',exact:true})).toBeChecked();
+ await expect(dialog).toContainText('(cloud top + cloud bottom) / 2');
+ await dialog.getByRole('checkbox',{name:'Show cloud midpoint',exact:true}).uncheck();await dialog.getByRole('button',{name:'OK',exact:true}).click();await saved(page);
+ await expectIchimokuPixels(page,[]);expect((await savedIndicator(page,'ichimoku')).visibility).toEqual({...visibility,midpoint:false});
+ await reloadTestApp(page);await expectIchimokuPixels(page,[]);dialog=await editIchimoku(page);
+ await expect(dialog.getByRole('checkbox',{name:'Show cloud midpoint',exact:true})).not.toBeChecked();
+ await dialog.getByRole('checkbox',{name:'Show cloud midpoint',exact:true}).check();await dialog.getByRole('button',{name:'OK',exact:true}).click();await saved(page);
+ await expectIchimokuPixels(page,['midpoint']);expect((await savedIndicator(page,'ichimoku')).visibility).toEqual(visibility);
+ expect(await page.evaluate(()=>(window as any).__testAttachCount())).toBe(attachments);
+ await page.getByTestId('chart-cell').screenshot({path:testInfo.outputPath('ichimoku-midpoint-only.png')});
+});
 
 test('legacy multi-output indicators default to visible and cancelled selections leave saved JSON unchanged',async({page})=>{
  const workspace=structuredClone(starter) as Workspace;
@@ -76,7 +96,7 @@ test('legacy multi-output indicators default to visible and cancelled selections
  expect((await savedWorkspace(page)).tabs[0].charts[0].indicators).toEqual(workspace.tabs[0].charts[0].indicators);
 });
 
-test('Ichimoku can retain only base, only conversion or no components and restore all after reload without new feeds',async({page})=>{
+test('Ichimoku can retain only base, conversion, midpoint or no components and restore all after reload without new feeds',async({page})=>{
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
  await openTestApp(page);await expect(page.getByLabel('OHLCV')).toContainText('C');
  await page.getByTestId('chart-cell').getByLabel('Indicators',{exact:true}).selectOption('ichimoku');
@@ -85,9 +105,9 @@ test('Ichimoku can retain only base, only conversion or no components and restor
  await showOnly(dialog,['base']);await dialog.getByRole('button',{name:'OK',exact:true}).click();await saved(page);
  await expectIchimokuPixels(page,['base']);
  const original=await savedIndicator(page,'ichimoku');
- expect(original.visibility).toEqual({conversion:false,spanA:false,spanB:false,lagging:false,cloud:false});
+ expect(original.visibility).toEqual({conversion:false,spanA:false,spanB:false,lagging:false,cloud:false,midpoint:false});
  const parameters={...original.parameters};
- for(const keys of [['base'],['conversion'],[]] as string[][]){
+ for(const keys of [['base'],['conversion'],['midpoint'],[]] as string[][]){
   await reloadTestApp(page);await expect(page.locator('.indicator-chip')).toHaveCount(1);
   const attachments=await page.evaluate(()=>(window as any).__testAttachCount());
   dialog=await editIchimoku(page);await showOnly(dialog,keys);
@@ -142,13 +162,13 @@ test('shared visibility settings reach maximized siblings and remain independent
  await page.getByTestId('tab-chart-controls').getByLabel('Indicators for current tab',{exact:true}).selectOption('ichimoku');
  let dialog=page.getByRole('dialog',{name:'Ichimoku Cloud parameters',exact:true});
  await showOnly(dialog,['base']);await dialog.getByRole('button',{name:'OK',exact:true}).click();await saved(page);
- const before=await savedWorkspace(page),visibility={conversion:false,spanA:false,spanB:false,lagging:false,cloud:false};
+ const before=await savedWorkspace(page),visibility={conversion:false,spanA:false,spanB:false,lagging:false,cloud:false,midpoint:false};
  expect(before.tabs[0].charts.map(chart=>chart.indicators?.[0].visibility)).toEqual([visibility,visibility,visibility]);
  const ids=before.tabs[0].charts.map(chart=>chart.indicators![0].id);expect(new Set(ids).size).toBe(3);
  expect(before.tabs[1]).toEqual(workspace.tabs[1]);
  dialog=await editIchimoku(page);await showOnly(dialog,['conversion']);await dialog.getByRole('button',{name:'OK',exact:true}).click();await saved(page);
  const after=await savedWorkspace(page);
- expect(after.tabs[0].charts[0].indicators![0].visibility).toEqual({base:false,spanA:false,spanB:false,lagging:false,cloud:false});
+ expect(after.tabs[0].charts[0].indicators![0].visibility).toEqual({base:false,spanA:false,spanB:false,lagging:false,cloud:false,midpoint:false});
  expect(after.tabs[0].charts.slice(1)).toEqual(before.tabs[0].charts.slice(1));expect(after.tabs[1]).toEqual(workspace.tabs[1]);
  expect(after.tabs[0].charts.map(chart=>chart.indicators![0].id)).toEqual(ids);
  expect(await page.evaluate(()=>(window as any).__testAttachCount())).toBe(attachments);

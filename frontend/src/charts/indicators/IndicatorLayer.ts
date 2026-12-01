@@ -64,7 +64,8 @@ export class IndicatorLayer {
   if(config.type==='sma'||config.type==='ema')return {type:config.type,lines:[this.addLine(color,config.type.toUpperCase(),0,config.lineWidth??2)]};
   if(config.type==='low'||config.type==='high')return {type:config.type,lines:[this.addLine(color,config.type==='low'?'Low':'High',0,2)]};
   if(config.type==='ichimoku'){
-   const lines=[this.addLine(color,'Ichimoku conversion'),this.addLine('#d85f68','Ichimoku base'),this.addLine('#26a69a','Ichimoku span A'),this.addLine('#ef5350','Ichimoku span B'),this.addLine('#ab78d2','Ichimoku lagging')];
+   const lines=[this.addLine(color,'Ichimoku conversion'),this.addLine('#d85f68','Ichimoku base'),this.addLine('#26a69a','Ichimoku span A'),this.addLine('#ef5350','Ichimoku span B'),this.addLine('#ab78d2','Ichimoku lagging'),this.addLine(color,'Ichimoku cloud midpoint')];
+   lines[5].applyOptions({lineStyle:LineStyle.Dashed});
    const cloud=new CloudPrimitive();lines[2].attachPrimitive(cloud);return {type:config.type,lines,cloud};
   }
   // Each MACD owns a distinct pane; its scale stays linear and independent of the chart price scale.
@@ -109,8 +110,12 @@ export class IndicatorLayer {
     }
     case 'ichimoku':{
      const values=ichimoku(bars,params.conversion??9,params.base??26,params.spanB??52,params.displacement??26,intervalSeconds[timeframe]);
-     const keys=['conversion','base','spanA','spanB','lagging'] as const,cloudVisible=indicatorComponentVisible(config,'cloud');
-     [values.conversion,values.base,values.leadingA,values.leadingB,values.lagging].forEach((points,index)=>{
+     const keys=['conversion','base','spanA','spanB','lagging','midpoint'] as const,cloudVisible=indicatorComponentVisible(config,'cloud');
+     layer.lines[5].applyOptions({color});
+     // Derive the midpoint from the actual cloud pairs, so it shares their
+     // warm-up and projected timestamps even when the two spans cross.
+     const midpoint=values.cloud.map(point=>({time:point.time,value:(point.a+point.b)/2}));
+     [values.conversion,values.base,values.leadingA,values.leadingB,values.lagging,midpoint].forEach((points,index)=>{
       const visible=indicatorComponentVisible(config,keys[index]),carrier=index===2&&cloudVisible;
       // A primitive needs a visible host series, but its hidden span must not
       // leave a stroke or unrelated projected timestamps on the chart.

@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
-import type {IChartApi,ISeriesApi} from 'lightweight-charts';
+import {LineStyle,type IChartApi,type ISeriesApi} from 'lightweight-charts';
 import type {Candle,IndicatorConfig} from '../../types';
 import {IndicatorLayer} from './IndicatorLayer';
 import {calendarRangeValues,ichimoku,macd} from './math';
@@ -35,33 +35,61 @@ describe('indicator series ownership',()=>{
   layer.dispose();expect(h.removed).toHaveLength(ids.length);expect(h.panes[0].series.size).toBe(1);
  });
  it('keeps only the selected Ichimoku line and removes hidden projections from the timeline',()=>{
-  const h=chartHarness(),layer=new IndicatorLayer(h.chart,h.main),original=config('cloud','ichimoku'),baseOnly={...original,visibility:{conversion:false,spanA:false,spanB:false,lagging:false,cloud:false}};
+  const h=chartHarness(),layer=new IndicatorLayer(h.chart,h.main),original=config('cloud','ichimoku'),baseOnly={...original,visibility:{conversion:false,spanA:false,spanB:false,lagging:false,cloud:false,midpoint:false}};
   layer.update(candles,[original],'1m');const lines=[...h.panes[0].series].slice(1),cloud=lines[2].attachPrimitive.mock.calls[0][0],updates=vi.spyOn(cloud,'setData');
   const baseValues=ichimoku(candles).base.map(point=>({time:point.time,value:point.value}));
   layer.update(candles,[baseOnly],'1m');expect(lines[1].data).toEqual(baseValues);expect(lines[1].options).toMatchObject({visible:true,lineVisible:true});
-  for(const index of [0,2,3,4]){expect(lines[index].data).toEqual([]);expect(lines[index].options).toMatchObject({visible:false,lineVisible:false});}
-  expect(updates).toHaveBeenLastCalledWith([]);expect(h.chart.addSeries).toHaveBeenCalledTimes(5);expect(h.removed).toEqual([]);
+  for(const index of [0,2,3,4,5]){expect(lines[index].data).toEqual([]);expect(lines[index].options).toMatchObject({visible:false,lineVisible:false});}
+  expect(updates).toHaveBeenLastCalledWith([]);expect(h.chart.addSeries).toHaveBeenCalledTimes(6);expect(h.removed).toEqual([]);
   expect(lines.flatMap(line=>line.data).every(point=>point.time<=candles.at(-1)!.time)).toBe(true);
-  const conversionOnly={...original,visibility:{base:false,spanA:false,spanB:false,lagging:false,cloud:false}};
+  const conversionOnly={...original,visibility:{base:false,spanA:false,spanB:false,lagging:false,cloud:false,midpoint:false}};
   layer.update(candles,[conversionOnly],'1m');expect(lines[0].data).toEqual(ichimoku(candles).conversion);expect(lines[1].data).toEqual([]);
   const allHidden={...baseOnly,visibility:{...baseOnly.visibility,base:false}};
   layer.update(candles,[allHidden],'1m');expect(lines.every(line=>line.data.length===0&&line.options.visible===false)).toBe(true);expect(updates).toHaveBeenLastCalledWith([]);
   const correction=[...candles.slice(0,-1),{...candles.at(-1)!,high:200,low:0,close:199,sourceRevision:2}];
   layer.update(correction,[allHidden],'1m');expect(lines.every(line=>line.data.length===0)).toBe(true);
   layer.update(correction,[original],'1m');const values=ichimoku(correction);
-  expect(lines.map(line=>line.data)).toEqual([values.conversion,values.base,values.leadingA,values.leadingB,values.lagging]);expect(updates).toHaveBeenLastCalledWith(values.cloud);
+  expect(lines.map(line=>line.data)).toEqual([values.conversion,values.base,values.leadingA,values.leadingB,values.lagging,values.cloud.map(point=>({time:point.time,value:(point.a+point.b)/2}))]);expect(updates).toHaveBeenLastCalledWith(values.cloud);
   expect(lines.every(line=>line.options.visible===true&&line.options.lineVisible===true)).toBe(true);expect(h.removed).toEqual([]);
   expect([...h.panes[0].series].slice(1)).toEqual(lines);layer.dispose();expect(h.removed).toEqual(lines);expect(lines[2].detachPrimitive).toHaveBeenCalledOnce();
  });
  it('renders the cloud fill independently of both span outlines using only its actual projected points',()=>{
-  const h=chartHarness(),layer=new IndicatorLayer(h.chart,h.main),cloudOnly={...config('cloud','ichimoku'),visibility:{conversion:false,base:false,spanA:false,spanB:false,lagging:false}};
+  const h=chartHarness(),layer=new IndicatorLayer(h.chart,h.main),cloudOnly={...config('cloud','ichimoku'),visibility:{conversion:false,base:false,spanA:false,spanB:false,lagging:false,midpoint:false}};
   layer.update(candles,[cloudOnly],'1m');const lines=[...h.panes[0].series].slice(1),values=ichimoku(candles),carrier=lines[2];
   expect(carrier.options).toMatchObject({visible:true,lineVisible:false});expect(carrier.data).toEqual(values.cloud.map(point=>({time:point.time,value:point.a})));
   expect(carrier.data[0].time).toBeGreaterThan(values.leadingA[0].time);expect(carrier.data.at(-1)!.time).toBeGreaterThan(candles.at(-1)!.time);
-  for(const index of [0,1,3,4])expect(lines[index].data).toEqual([]);
+  for(const index of [0,1,3,4,5])expect(lines[index].data).toEqual([]);
   const cloud=carrier.attachPrimitive.mock.calls[0][0],updates=vi.spyOn(cloud,'setData');
   layer.update(candles,[{...cloudOnly,visibility:{...cloudOnly.visibility,cloud:false}}],'1m');expect(carrier.data).toEqual([]);expect(carrier.options).toMatchObject({visible:false,lineVisible:false});expect(updates).toHaveBeenLastCalledWith([]);
-  layer.update(candles,[cloudOnly],'1m');expect(carrier.data).toEqual(values.cloud.map(point=>({time:point.time,value:point.a})));expect(updates).toHaveBeenLastCalledWith(values.cloud);expect(h.chart.addSeries).toHaveBeenCalledTimes(5);
+  layer.update(candles,[cloudOnly],'1m');expect(carrier.data).toEqual(values.cloud.map(point=>({time:point.time,value:point.a})));expect(updates).toHaveBeenLastCalledWith(values.cloud);expect(h.chart.addSeries).toHaveBeenCalledTimes(6);
+ });
+ it('shows a thin dashed midpoint by default with the exact cloud warm-up, crossings and projected timestamps',()=>{
+  const h=chartHarness(),layer=new IndicatorLayer(h.chart,h.main),original={...config('cloud','ichimoku',{conversion:2,base:3,spanB:4,displacement:2}),color:'#123456'};
+  const input=[10,10,10,30,30,30,5,5,5,20,20].map((close,index)=>({...candles[index],open:close,high:close+2,low:close-1,close}));
+  layer.update(input.slice(0,3),[original],'1m');const lines=[...h.panes[0].series].slice(1),midpoint=lines[5];
+  expect(midpoint.data).toEqual([]);expect(lines[2].data.length).toBeGreaterThan(0);
+  expect(midpoint.options).toMatchObject({title:'Ichimoku cloud midpoint',lineWidth:1,lineStyle:LineStyle.Dashed,color:'#123456',visible:true,lineVisible:true,priceLineVisible:false,lastValueVisible:false});
+  layer.update(input,[original],'1m');const values=ichimoku(input,2,3,4,2,60);
+  // Hand-calculated projected cloud midpoints, independent of the series implementation.
+  expect(midpoint.data.slice(0,3)).toEqual([{time:1300,value:20.5},{time:1360,value:23},{time:1420,value:25.5}]);
+  expect(values.cloud.some(point=>point.a>point.b)).toBe(true);expect(values.cloud.some(point=>point.a<point.b)).toBe(true);
+  expect(midpoint.data).toEqual(values.cloud.map(point=>({time:point.time,value:(Math.max(point.a,point.b)+Math.min(point.a,point.b))/2})));
+  expect(midpoint.data.map(point=>point.time)).toEqual(values.cloud.map(point=>point.time));expect(midpoint.data.at(-1)!.time).toBe(input.at(-1)!.time+120);
+  expect(h.panes).toHaveLength(1);expect(h.chart.addSeries).toHaveBeenCalledTimes(6);expect(h.removed).toEqual([]);expect(lines[2].attachPrimitive).toHaveBeenCalledOnce();expect(midpoint.attachPrimitive).not.toHaveBeenCalled();
+  layer.dispose();expect(h.removed).toEqual(lines);
+ });
+ it('keeps the midpoint independent from the cloud fill, follows corrections and color edits, and clears hidden projections',()=>{
+  const h=chartHarness(),layer=new IndicatorLayer(h.chart,h.main),midpointOnly={...config('cloud','ichimoku'),visibility:{conversion:false,base:false,spanA:false,spanB:false,lagging:false,cloud:false}};
+  layer.update(candles,[midpointOnly],'1m');const lines=[...h.panes[0].series].slice(1),midpoint=lines[5],cloud=lines[2].attachPrimitive.mock.calls[0][0],updates=vi.spyOn(cloud,'setData');
+  expect(lines.slice(0,5).every(line=>line.data.length===0&&line.options.visible===false)).toBe(true);expect(midpoint.data).toEqual(ichimoku(candles).cloud.map(point=>({time:point.time,value:(point.a+point.b)/2})));
+  const before=midpoint.data,corrected=[...candles.slice(0,-1),{...candles.at(-1)!,high:300,low:0,close:199,sourceRevision:2}];
+  layer.update(corrected,[{...midpointOnly,color:'#abcdef'}],'1m');
+  expect(midpoint.data.slice(0,-1)).toEqual(before.slice(0,-1));expect(midpoint.data.at(-1)!.value).not.toBe(before.at(-1)!.value);expect(midpoint.options).toMatchObject({color:'#abcdef',lineWidth:1,lineStyle:LineStyle.Dashed});
+  expect(midpoint.data).toEqual(ichimoku(corrected).cloud.map(point=>({time:point.time,value:(point.a+point.b)/2})));
+  layer.update(corrected,[{...midpointOnly,visibility:{...midpointOnly.visibility,midpoint:false}}],'1m');
+  expect(lines.every(line=>line.data.length===0&&line.options.visible===false&&line.options.lineVisible===false)).toBe(true);expect(updates).toHaveBeenLastCalledWith([]);
+  expect(h.chart.addSeries).toHaveBeenCalledTimes(6);expect(h.removed).toEqual([]);expect([...h.panes[0].series].slice(1)).toEqual(lines);
+  layer.update(corrected,[],'1m');expect(h.removed).toEqual(lines);expect(lines[2].detachPrimitive).toHaveBeenCalledOnce();expect(h.panes[0].series.has(h.main as never)).toBe(true);layer.dispose();expect(h.removed).toEqual(lines);
  });
  it('switches MACD outputs and its zero baseline independently without retaining hidden scale values',()=>{
   const h=chartHarness(),layer=new IndicatorLayer(h.chart,h.main),original=config('momentum','macd');
@@ -134,12 +162,12 @@ describe('indicator series ownership',()=>{
  });
  it('keeps separate MACD panes and price overlays, reuses series on updates, and removes exactly its own resources',()=>{
   const h=chartHarness(),layer=new IndicatorLayer(h.chart,h.main),configs=[config('average','sma',{period:5}),config('cloud','ichimoku'),config('momentum-1','macd'),config('momentum-2','macd',{fast:3,slow:6,signal:2})];
-  layer.update(candles,configs,'1m');expect(h.panes.map(pane=>pane.series.size)).toEqual([7,3,3]);expect(h.restore).toHaveBeenCalledWith({from:1000,to:4500});
+  layer.update(candles,configs,'1m');expect(h.panes.map(pane=>pane.series.size)).toEqual([8,3,3]);expect(h.restore).toHaveBeenCalledWith({from:1000,to:4500});
   const baseSeries=[...h.panes[0].series],firstMACD=[...h.panes[1].series],secondMACD=[...h.panes[2].series];
   expect(firstMACD[0].options.base).toBe(0);expect(firstMACD[1].createPriceLine).toHaveBeenCalledWith(expect.objectContaining({price:0}));
   expect(firstMACD[0].data.every(point=>Math.abs(point.value)<1e-10)).toBe(true);
   const changed=[config('average','sma',{period:10}),config('cloud','ichimoku'),configs[3]];layer.update(candles,changed,'1m');
-  expect(h.panes.map(pane=>pane.series.size)).toEqual([7,3]);expect([...h.panes[0].series]).toEqual(baseSeries);expect([...h.panes[1].series]).toEqual(secondMACD);expect(h.removed).toEqual(expect.arrayContaining(firstMACD));
+  expect(h.panes.map(pane=>pane.series.size)).toEqual([8,3]);expect([...h.panes[0].series]).toEqual(baseSeries);expect([...h.panes[1].series]).toEqual(secondMACD);expect(h.removed).toEqual(expect.arrayContaining(firstMACD));
   layer.dispose();expect(h.panes).toHaveLength(1);expect(h.panes[0].series.size).toBe(1);expect(h.panes[0].series.has(h.main as never)).toBe(true);
   const removed=h.removed.length;layer.dispose();layer.update(candles,configs,'1m');expect(h.removed).toHaveLength(removed);
  });

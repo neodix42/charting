@@ -9,6 +9,7 @@ export const indicatorComponents:Record<IndicatorType,ReadonlyArray<{key:Indicat
   {key:'spanB',label:'Show leading span B'},
   {key:'lagging',label:'Show lagging line'},
   {key:'cloud',label:'Show cloud fill'},
+  {key:'midpoint',label:'Show cloud midpoint'},
  ],
  macd:[
   {key:'macd',label:'Show MACD line'},
@@ -18,5 +19,5 @@ export const indicatorComponents:Record<IndicatorType,ReadonlyArray<{key:Indicat
  ],
 };
 
-/** Older workspaces and omitted components keep the original appearance. */
+/** Omitted components are enabled by default, including newly added plots. */
 export const indicatorComponentVisible=(config:IndicatorConfig,key:IndicatorComponent)=>config.visibility?.[key]!==false;

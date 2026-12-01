@@ -824,6 +824,34 @@
             "color": {
               "type": "string",
               "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "visibility": {
+              "description": "Optional component visibility. Omitted components, including the cloud midpoint, are shown by default.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "conversion": {
+                  "type": "boolean"
+                },
+                "base": {
+                  "type": "boolean"
+                },
+                "spanA": {
+                  "type": "boolean"
+                },
+                "spanB": {
+                  "type": "boolean"
+                },
+                "lagging": {
+                  "type": "boolean"
+                },
+                "cloud": {
+                  "type": "boolean"
+                },
+                "midpoint": {
+                  "type": "boolean"
+                }
+              }
             }
           },
           "required": [
