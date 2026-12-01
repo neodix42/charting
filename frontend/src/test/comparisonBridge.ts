@@ -113,7 +113,7 @@ export function comparisonBridge():ComparisonBackend {
   async ExportComparisonSnapshots(panels){if(errors.snapshot)throw Error(errors.snapshot);(window as any).__testComparisonSnapshot=structuredClone(panels);const paths=panels.map(panel=>`${snapshotDirectory}/${new Date(panel.baselineTime*1000).toISOString().slice(0,10)}_w${panel.weeks}.txt`);(window as any).__testComparisonSnapshotPaths=paths;return paths;},
   async ExportComparisonSnapshotPeriod(requestId,value,periods,endTime,days){
    snapshotPeriods.push({requestId,view:copyComparisonView(value),periods:[...periods],endTime,days});if(errors.snapshotPeriod)throw Error(errors.snapshotPeriod);
-   const exportedDays=periodResult.exportedDays??days,result={requestedDays:days,exportedDays,fileCount:exportedDays*periods.length,commonStartTime:endTime-(exportedDays-1+Math.max(...periods)*7)*86400,firstEndTime:endTime-(exportedDays-1)*86400,lastEndTime:endTime,...periodResult};
+   const exportedDays=periodResult.exportedDays??days,result={directory:snapshotDirectory,requestedDays:days,exportedDays,fileCount:exportedDays*periods.length,commonStartTime:endTime-(exportedDays-1+Math.max(...periods)*7)*86400,firstEndTime:endTime-(exportedDays-1)*86400,lastEndTime:endTime,...periodResult};
    if(holdNextSnapshotPeriod>0){holdNextSnapshotPeriod--;return new Promise<ComparisonSnapshotPeriodResult>((resolve,reject)=>{pendingPeriods.set(requestId,{result,resolve,reject});});}
    return result;
   },

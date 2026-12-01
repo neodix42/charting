@@ -209,6 +209,9 @@ func TestComparisonSnapshotPeriodFacadeKeepsCancellationAndExportsFiles(t *testi
 	if err != nil || r.RequestedDays != 2 || r.ExportedDays != 2 || r.FileCount != 2 || r.CommonStartTime != r.FirstEndTime-14*86400 || r.LastEndTime-r.FirstEndTime != 86400 {
 		t.Fatal(r, err)
 	}
+	if r.Directory != filepath.Join(store.Directory(), "snapshots") {
+		t.Fatal("completion omitted actual destination", r.Directory)
+	}
 	files, err := os.ReadDir(filepath.Join(store.Directory(), "snapshots"))
 	if err != nil || len(files) != 2 || streams.Load() != 0 || service.Diagnostics().ActiveLeases != 0 {
 		t.Fatal(files, err)

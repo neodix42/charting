@@ -206,41 +206,42 @@ func (m *Manager) AnalyzeRotation(parent context.Context, id string, selections 
 			}
 			defer func() { <-slots }()
 			input := &inputs[i]
-			fail := func(e error) {
+			fail := func(code string, e error) {
 				input.DataStatus = "pending"
 				input.Reason = e.Error()
+				input.Issues = append(input.Issues, rotation.DataIssue{Stage: "signal", Code: code, AssetID: asset.ID, FromTime: bounds.SignalStart, ToTime: bounds.SignalEnd, Message: e.Error(), Action: "Retry this exact market after resolving the provider error. Do not substitute another exchange's candles.", Blocking: true})
 				if exchange.ErrorKind(e) == "unknownInstrument" || exchange.ErrorKind(e) == "unsupportedInterval" {
 					input.DataStatus = "ineligible"
+					input.Issues[len(input.Issues)-1].Blocking = false
+					input.Issues[len(input.Issues)-1].Action = "This exact instrument or D1 interval is unsupported; choose another market explicitly if desired."
 				}
 			}
 			item, ok := metadata[*asset.FeedKey]
 			if !ok {
-				fail(errors.New("Instrument metadata could not be verified"))
+				fail("metadata_unavailable", errors.New("Instrument metadata could not be verified"))
 				return
 			}
 			input.FirstAvailableTime = rotationFirstAvailable(item.ProviderMetadata)
 			if calendar, ok := m.opts.Source.(RotationCalendarSource); ok {
 				value, e := calendar.RotationCalendar(ctx, *asset.FeedKey, from, last+day)
 				if e != nil {
-					fail(e)
+					fail("calendar_unavailable", e)
 					return
 				}
 				input.Calendar = value
 			} else {
 				input.Calendar = rotationVenueCalendar(*asset.FeedKey, item, from, last+day)
 			}
-			bars, e := m.snapshotHistory(ctx, fmt.Sprintf("%s/asset%d", id, i), asset, from, last)
+			bars, e := m.dailyHistory(ctx, fmt.Sprintf("%s/asset%d", id, i), asset, from, last, true)
 			if e != nil {
-				fail(e)
+				fail("history_retrieval_failed", e)
 				return
 			}
-			for _, bar := range bars {
-				input.Bars = append(input.Bars, bar)
-			}
+			input.Bars = bars
 			sort.Slice(input.Bars, func(i, j int) bool { return input.Bars[i].Time < input.Bars[j].Time })
 			input.FX, e = fx.rates(asset.QuoteAsset)
 			if e != nil {
-				fail(e)
+				input.Issues = append(input.Issues, rotation.DataIssue{Stage: "signal", Code: "currency_conversion_failed", AssetID: asset.ID, FromTime: bounds.SignalStart, ToTime: bounds.SignalEnd, Message: e.Error(), Action: "Resolve the verified dated quote-to-USD conversion source and retry. Asset candles alone cannot replace a missing conversion rate.", Blocking: true})
 			}
 		}(i, asset)
 	}
@@ -381,7 +382,7 @@ func (fx *rotationFX) rates(quote string) ([]rotation.FXClose, error) {
 	for i, leg := range path {
 		bars, e := fx.m.snapshotHistory(fx.ctx, fmt.Sprintf("%s/fx%s%d", fx.id, quote, i), leg.asset, fx.from, fx.last)
 		if e != nil {
-			e = fmt.Errorf("%s-to-USD conversion: %w", quote, e)
+			e = fmt.Errorf("%s-to-USD conversion from %s %s: %w", quote, leg.asset.Exchange, leg.asset.NativeID, e)
 			fx.loaded[quote] = rotationFXResult{err: e}
 			return nil, e
 		}

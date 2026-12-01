@@ -14,12 +14,13 @@ const MaxSnapshotDays = 366
 const MaxSnapshotHistoryDays = 3650
 
 type SnapshotPeriodResult struct {
-	RequestedDays   int   `json:"requestedDays"`
-	ExportedDays    int   `json:"exportedDays"`
-	FileCount       int   `json:"fileCount"`
-	CommonStartTime int64 `json:"commonStartTime"`
-	FirstEndTime    int64 `json:"firstEndTime"`
-	LastEndTime     int64 `json:"lastEndTime"`
+	Directory       string `json:"directory"`
+	RequestedDays   int    `json:"requestedDays"`
+	ExportedDays    int    `json:"exportedDays"`
+	FileCount       int    `json:"fileCount"`
+	CommonStartTime int64  `json:"commonStartTime"`
+	FirstEndTime    int64  `json:"firstEndTime"`
+	LastEndTime     int64  `json:"lastEndTime"`
 }
 
 type snapshotPeriodPlan struct {
@@ -216,7 +217,7 @@ func (m *Manager) ExportSnapshotPeriod(parent context.Context, id string, value 
 	if len(ends) == 0 {
 		return result, errors.New("No requested snapshot dates have a completed endpoint and shared starting candle for every selected asset and chart period")
 	}
-	result = SnapshotPeriodResult{RequestedDays: days, ExportedDays: len(ends), FileCount: len(ends) * len(periods), CommonStartTime: ends[len(ends)-1] - int64(maxWeeks*7)*day, FirstEndTime: ends[len(ends)-1], LastEndTime: ends[0]}
+	result = SnapshotPeriodResult{Directory: directory, RequestedDays: days, ExportedDays: len(ends), FileCount: len(ends) * len(periods), CommonStartTime: ends[len(ends)-1] - int64(maxWeeks*7)*day, FirstEndTime: ends[len(ends)-1], LastEndTime: ends[0]}
 	_, err = publishSnapshotTables(ctx, directory, result.FileCount, func(index int) (Result, []byte, error) {
 		end, weeks := ends[index/len(periods)], periods[index%len(periods)]
 		panel := Result{RequestID: id, Weeks: weeks, BaselineTime: end - int64(weeks*7)*day, LastClosedTime: end, AsOf: now, Series: make([]Series, len(assets))}
@@ -236,7 +237,23 @@ func (m *Manager) ExportSnapshotPeriod(parent context.Context, id string, value 
 }
 
 func (m *Manager) snapshotHistory(ctx context.Context, id string, asset Asset, from, last int64) (map[int64]domain.Candle, error) {
-	result := map[int64]domain.Candle{}
+	bars, err := m.dailyHistory(ctx, id, asset, from, last, false)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[int64]domain.Candle, len(bars))
+	for _, bar := range bars {
+		result[bar.Time] = bar
+	}
+	return result, nil
+}
+
+// dailyHistory shares retrieval, paging and complete-page caching. Rotation
+// retains rejected observations for precise diagnostics; snapshot/export callers
+// keep their strict validation contract. Rejected pages never establish cache
+// completeness, and no provisional/invalid row is silently repaired.
+func (m *Manager) dailyHistory(ctx context.Context, id string, asset Asset, from, last int64, observed bool) ([]domain.Candle, error) {
+	result := []domain.Candle{}
 	for start := from; start <= last; {
 		end := start + 1000*day
 		if end > last+day {
@@ -269,25 +286,39 @@ func (m *Manager) snapshotHistory(ctx context.Context, id string, asset Asset, f
 			return nil, err
 		}
 		valid := []domain.Candle{}
+		complete := true
 		seen := map[int64]bool{}
 		for _, bar := range bars {
 			if bar.Time < start || bar.Time >= end {
 				continue
 			}
+			if observed {
+				result = append(result, bar)
+			}
 			if bar.Time%day != 0 || bar.Validate() != nil {
-				return nil, errors.New("Provider returned an invalid daily candle")
+				if !observed {
+					return nil, errors.New("Provider returned an invalid daily candle")
+				}
+				complete = false
+				continue
 			}
 			if seen[bar.Time] {
-				return nil, errors.New("Provider returned duplicate daily candles")
+				if !observed {
+					return nil, errors.New("Provider returned duplicate daily candles")
+				}
+				complete = false
+				continue
 			}
 			seen[bar.Time] = true
 			if !bar.Closed || bar.Quality != "authoritative" {
 				continue
 			}
-			result[bar.Time] = bar
+			if !observed {
+				result = append(result, bar)
+			}
 			valid = append(valid, bar)
 		}
-		if !reused && len(valid) == int((end-start)/day) {
+		if !reused && complete && len(valid) == int((end-start)/day) {
 			m.mu.Lock()
 			if ctx.Err() == nil && !m.closed {
 				if len(m.pages) >= 40 {

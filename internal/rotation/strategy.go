@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"cryptodesk/internal/domain"
@@ -222,6 +223,7 @@ func Analyze(input Input) (Result, error) {
 		r.Stop.HighWatermark = ptr(r.Portfolio.ValueAfterFees)
 		r.Stop.Reason = "A new invested period from cash starts its high-water mark at hypothetical post-fee closing equity. Direct asset switches preserve an existing high-water mark."
 	}
+	addResultDiagnostics(&r, input, c, b)
 	r.Recommendation.Steps = nextSteps(c, r)
 	r.Warnings = append(r.Warnings, "All prices, quantities and fees are hypothetical estimates, not executable broker orders. Derivatives assume fully collateralized 1× long exposure; funding and slippage are not modeled.")
 	return r, nil
@@ -365,58 +367,131 @@ func usdPrice(a AssetInput, bar domain.Candle) (float64, bool) {
 }
 
 func momentum(a AssetInput, b Bounds, mode string) AssetMomentumResult {
-	r := AssetMomentumResult{Asset: a.Asset, Completeness: "Unknown", Eligibility: "pending", Status: a.Reason, NormalizedQuote: "USD"}
-	fail := func(status, reason string) AssetMomentumResult { r.Eligibility = status; r.Status = reason; return r }
-	if a.DataStatus == "ineligible" {
-		return fail("ineligible", a.Reason)
+	r := AssetMomentumResult{Asset: a.Asset, Completeness: "Unknown", Eligibility: "pending", Status: a.Reason, NormalizedQuote: "USD", StartTime: b.SignalStart, EndTime: b.SignalEnd, Issues: []DataIssue{}}
+	for _, issue := range a.Issues {
+		if issue.AssetID == "" {
+			issue.AssetID = a.Asset.ID
+		}
+		r.Issues = appendIssue(r.Issues, issue)
 	}
-	if a.DataStatus == "pending" {
-		return fail("pending", a.Reason)
+	add := func(code, message, action string, blocking bool, dates ...int64) {
+		r.Issues = appendIssue(r.Issues, dataIssue(a.Asset, "signal", code, message, action, blocking, dates...))
+	}
+	pending := func() AssetMomentumResult {
+		r.Eligibility = "pending"
+		for _, issue := range r.Issues {
+			if issue.Stage == "signal" && issue.Blocking {
+				r.Status = issueSummary(issue)
+				break
+			}
+		}
+		return r
+	}
+	ineligible := func() AssetMomentumResult {
+		r.Eligibility = "ineligible"
+		// An established exclusion cannot change the eligible ranking, even if
+		// retrieving other data for this market also failed. Retain that source
+		// context without presenting it as a required signal prerequisite.
+		for i := range r.Issues {
+			if r.Issues[i].Stage == "signal" {
+				r.Issues[i].Blocking = false
+			}
+		}
+		return r
+	}
+	if a.DataStatus == "ineligible" {
+		if len(r.Issues) == 0 {
+			add("instrument_ineligible", a.Reason, "Choose an eligible selected market with the required history.", false)
+		}
+		return ineligible()
+	}
+	if a.DataStatus == "pending" && !signalBlocking(r.Issues) {
+		add("history_retrieval_failed", a.Reason, "Retry this exact selected market's daily history. A provider failure does not establish that the instrument has no history.", true)
 	}
 	if a.FirstAvailableTime < 0 || a.FirstAvailableTime > b.LatestCompletedTime+Day || a.FirstAvailableTime%Day != 0 {
-		return fail("pending", "Provider listing metadata is invalid or dated in the future")
+		add("listing_metadata_invalid", "Provider listing metadata is invalid or dated in the future", "Retry instrument metadata before treating this source as permanently ineligible.", true)
+		return pending()
 	}
 	if a.FirstAvailableTime > b.SignalStart {
-		return fail("ineligible", "Recently listed instrument: verified history begins after the 90-calendar-day signal cutoff")
+		r.Status = "Recently listed instrument: verified history begins after the 90-calendar-day signal cutoff"
+		add("recent_listing", r.Status, "Wait until this exact market has a complete 90-calendar-day history, or explicitly select another eligible market.", false, a.FirstAvailableTime)
+		return ineligible()
 	}
 	if !validCalendar(a.Calendar, b.SignalStart, b.SignalEnd+Day) {
-		return fail("pending", "The instrument's historical trading calendar is unavailable or incomplete")
+		if a.DataStatus != "pending" || len(a.Bars) > 0 {
+			add("calendar_unavailable", "The instrument's historical trading calendar is unavailable or incomplete", "Provide a verified historical schedule covering both signal cutoffs and all dates between them; missing candles do not prove market closure.", true)
+		}
+		return pending()
 	}
 	start, startOK := atOrBefore(a.Calendar, b.SignalStart)
 	end, endOK := atOrBefore(a.Calendar, b.SignalEnd)
 	if !startOK || !endOK {
-		return fail("pending", "Verified calendar coverage cannot establish the trading close at or before a signal cutoff")
+		add("calendar_unavailable", "Verified calendar coverage cannot establish the trading close at or before a signal cutoff", "Retrieve historical calendar coverage and the preceding traded close for each signal cutoff.", true)
+		return pending()
 	}
 	r.StartTime, r.EndTime = start, end
-	bars, reason := candleMap(a, start, end)
-	if reason != "" {
-		return fail("pending", reason)
-	}
-	count := 0
-	for at := start; at <= end; at += Day {
-		if tradingDay(a.Calendar, at) {
-			count++
-			if _, ok := bars[at]; !ok {
-				r.Completeness = fmt.Sprintf("Missing %s", time.Unix(at, 0).UTC().Format("2006-01-02"))
-				return fail("pending", "Missing, provisional, unfinished or stale daily history on an expected trading date")
+	// Transport failure establishes unknown coverage, not 91 individually missing
+	// dates. A successfully retrieved partial/invalid set can be audited exactly.
+	if a.DataStatus == "pending" && len(a.Bars) == 0 {
+		for at := start; at <= end; at += Day {
+			if tradingDay(a.Calendar, at) {
+				r.ExpectedCloses++
 			}
 		}
+		r.Completeness = fmt.Sprintf("Unknown · retrieval failed (%d required trading closes)", r.ExpectedCloses)
+		return pending()
 	}
-	first, last := bars[start], bars[end]
-	r.HistoricalPrice = ptr(first.Close)
-	r.LatestPrice = ptr(last.Close)
-	firstUSD, ok1 := usdPrice(a, first)
-	lastUSD, ok2 := usdPrice(a, last)
-	if !ok1 || !ok2 {
-		return fail("pending", "Verified dated quote-to-USD normalization is unavailable; different quote currencies were not assumed equal")
+	bars, prices, expected, issues := inspectSignal(a, start, end)
+	r.ExpectedCloses, r.ValidCloses = expected, len(bars)
+	r.Completeness = fmt.Sprintf("%d / %d valid completed trading closes", r.ValidCloses, r.ExpectedCloses)
+	for _, issue := range issues {
+		r.Issues = appendIssue(r.Issues, issue)
+	}
+	if bar, ok := prices[start]; ok {
+		r.HistoricalPrice = ptr(bar.Close)
+	}
+	if bar, ok := prices[end]; ok {
+		r.LatestPrice = ptr(bar.Close)
+	}
+	first, firstOK := bars[start]
+	last, lastOK := bars[end]
+	var firstUSD, lastUSD float64
+	normalized := false
+	if firstOK && lastOK {
+		var ok1, ok2 bool
+		firstUSD, ok1 = usdPrice(a, first)
+		lastUSD, ok2 = usdPrice(a, last)
+		normalized = ok1 && ok2
+		hasSpecificFX := false
+		for _, issue := range r.Issues {
+			hasSpecificFX = hasSpecificFX || (issue.Stage == "signal" && issue.Blocking && strings.HasPrefix(issue.Code, "currency_conversion"))
+		}
+		if !normalized && !hasSpecificFX {
+			dates := []int64{}
+			if !ok1 {
+				dates = append(dates, start)
+			}
+			if !ok2 && end != start {
+				dates = append(dates, end)
+			}
+			add("currency_conversion_missing", "Verified dated quote-to-USD normalization is unavailable; currencies were not assumed equal", "Retrieve the verified "+a.Asset.QuoteAsset+"-to-USD conversion closes on the listed signal dates. Native prices alone do not supply normalized returns.", true, dates...)
+		}
+	}
+	if signalBlocking(r.Issues) {
+		return pending()
+	}
+	if !firstOK || !lastOK || !normalized {
+		add("signal_endpoints_missing", "The signal's required starting or ending closing price is unavailable", "Retrieve the exact endpoint candles before calculating momentum.", true, start, end)
+		return pending()
 	}
 	ret := (lastUSD/firstUSD - 1) * 100
 	if !finite(ret) {
-		return fail("pending", "90-day return exceeds numeric bounds")
+		add("numeric_bounds", "90-day return exceeds numeric bounds", "Choose prices within supported numeric bounds before calculating the return.", true)
+		return pending()
 	}
 	r.Return90d = ptr(ret)
 	r.EstimatedUSDPrice = ptr(lastUSD)
-	r.Completeness = fmt.Sprintf("Complete · %d trading closes", count)
+	r.Completeness = fmt.Sprintf("Complete · %d trading closes", expected)
 	r.Eligibility = "eligible"
 	r.Status = "Eligible · completed daily closes"
 	if mode == "latest" {
@@ -584,7 +659,32 @@ func estimate(c Config, r Result) PortfolioEstimate {
 func nextSteps(c Config, r Result) []string {
 	s := []string{}
 	if r.Recommendation.Action == "ANALYSIS PENDING" {
-		return []string{"Retry missing or failed market data before changing allocation."}
+		steps := []string{}
+		for _, issue := range r.Issues {
+			if issue.Blocking {
+				label := ""
+				if issue.AssetID != "" {
+					for _, row := range r.Assets {
+						if row.Asset.ID == issue.AssetID {
+							label = row.Asset.Symbol + " · " + row.Asset.Exchange + " · " + row.Asset.NativeID + ": "
+							break
+						}
+					}
+				}
+				step := label + issue.Action
+				found := false
+				for _, old := range steps {
+					found = found || old == step
+				}
+				if !found {
+					steps = append(steps, step)
+				}
+			}
+		}
+		if len(steps) == 0 {
+			steps = append(steps, "Resolve the listed signal prerequisites before changing allocation.")
+		}
+		return steps
 	}
 	if r.Recommendation.Action == "HOLD" {
 		return []string{"Keep 100% in the current winning instrument; switching is unnecessary and incurs no trading fees.", "Review at the next scheduled monthly boundary, unless a confirmed daily trailing stop takes precedence."}

@@ -4279,6 +4279,7 @@ export namespace comparison {
 	}
 
 	export class SnapshotPeriodResult {
+	    directory: string;
 	    requestedDays: number;
 	    exportedDays: number;
 	    fileCount: number;
@@ -4292,6 +4293,7 @@ export namespace comparison {
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.directory = source["directory"];
 	        this.requestedDays = source["requestedDays"];
 	        this.exportedDays = source["exportedDays"];
 	        this.fileCount = source["fileCount"];
@@ -4528,6 +4530,39 @@ export namespace comparison {
 }
 
 export namespace rotation {
+	export class DataIssue {
+	    stage: string;
+	    code: string;
+	    assetId?: string;
+	    dates?: number[];
+	    fromTime?: number;
+	    toTime?: number;
+	    count?: number;
+	    availableAt?: number;
+	    message: string;
+	    action: string;
+	    blocking: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new DataIssue(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.stage = source["stage"];
+	        this.code = source["code"];
+	        this.assetId = source["assetId"];
+	        this.dates = source["dates"];
+	        this.fromTime = source["fromTime"];
+	        this.toTime = source["toTime"];
+	        this.count = source["count"];
+	        this.availableAt = source["availableAt"];
+	        this.message = source["message"];
+	        this.action = source["action"];
+	        this.blocking = source["blocking"];
+	    }
+	}
+
 
 	export class Asset {
 	    id: string;
@@ -4566,6 +4601,9 @@ export namespace rotation {
 	    eligibility: string;
 	    status: string;
 	    normalizedQuote: string;
+	    expectedCloses: number;
+	    validCloses: number;
+	    issues: DataIssue[];
 
 	    static createFrom(source: any = {}) {
 	        return new AssetMomentumResult(source);
@@ -4587,6 +4625,9 @@ export namespace rotation {
 	        this.eligibility = source["eligibility"];
 	        this.status = source["status"];
 	        this.normalizedQuote = source["normalizedQuote"];
+	        this.expectedCloses = source["expectedCloses"];
+	        this.validCloses = source["validCloses"];
+	        this.issues = this.convertValues(source["issues"], DataIssue);
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -4750,6 +4791,11 @@ export namespace rotation {
 	    portfolio: PortfolioEstimate;
 	    stop: StopResult;
 	    warnings: string[];
+	    signalReady: boolean;
+	    readyAssets: number;
+	    pendingAssets: number;
+	    ineligibleAssets: number;
+	    issues: DataIssue[];
 
 	    static createFrom(source: any = {}) {
 	        return new Result(source);
@@ -4771,6 +4817,11 @@ export namespace rotation {
 	        this.portfolio = this.convertValues(source["portfolio"], PortfolioEstimate);
 	        this.stop = this.convertValues(source["stop"], StopResult);
 	        this.warnings = source["warnings"];
+	        this.signalReady = source["signalReady"];
+	        this.readyAssets = source["readyAssets"];
+	        this.pendingAssets = source["pendingAssets"];
+	        this.ineligibleAssets = source["ineligibleAssets"];
+	        this.issues = this.convertValues(source["issues"], DataIssue);
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

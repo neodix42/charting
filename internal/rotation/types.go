@@ -44,6 +44,26 @@ type AssetInput struct {
 	// Dated quote-to-USD rates. USD itself needs no conversion. No implicit
 	// stablecoin parity is assumed. Conversion bars use the same daily starts.
 	FX []FXClose
+	// Retrieval diagnostics preserve exact failed sources/ranges when transport
+	// validation prevented raw observations from reaching the pure engine.
+	Issues []DataIssue
+}
+
+// DataIssue explains a prerequisite independently of recommendation generation.
+// Dates are UTC D1 candle starts; AvailableAt is an absolute completion instant.
+// A wait for a future close is distinct from missing or invalid provider data.
+type DataIssue struct {
+	Stage       string  `json:"stage"` // signal, execution, portfolio, stop
+	Code        string  `json:"code"`
+	AssetID     string  `json:"assetId,omitempty"`
+	Dates       []int64 `json:"dates,omitempty"`
+	FromTime    int64   `json:"fromTime,omitempty"`
+	ToTime      int64   `json:"toTime,omitempty"`
+	Count       int     `json:"count,omitempty"`
+	AvailableAt int64   `json:"availableAt,omitempty"`
+	Message     string  `json:"message"`
+	Action      string  `json:"action"`
+	Blocking    bool    `json:"blocking"`
 }
 
 type Config struct {
@@ -73,20 +93,23 @@ type Input struct {
 }
 
 type AssetMomentumResult struct {
-	Asset             Asset    `json:"asset"`
-	Rank              int      `json:"rank"`
-	HistoricalPrice   *float64 `json:"historicalPrice"`
-	LatestPrice       *float64 `json:"latestPrice"`
-	Return90d         *float64 `json:"return90d"`
-	StartTime         int64    `json:"startTime"`
-	EndTime           int64    `json:"endTime"`
-	ExecutionPrice    *float64 `json:"executionPrice"`
-	ExecutionTime     int64    `json:"executionTime"`
-	EstimatedUSDPrice *float64 `json:"estimatedUSDPrice"`
-	Completeness      string   `json:"completeness"`
-	Eligibility       string   `json:"eligibility"` // eligible, ineligible, pending
-	Status            string   `json:"status"`
-	NormalizedQuote   string   `json:"normalizedQuote"`
+	Asset             Asset       `json:"asset"`
+	Rank              int         `json:"rank"`
+	HistoricalPrice   *float64    `json:"historicalPrice"`
+	LatestPrice       *float64    `json:"latestPrice"`
+	Return90d         *float64    `json:"return90d"`
+	StartTime         int64       `json:"startTime"`
+	EndTime           int64       `json:"endTime"`
+	ExecutionPrice    *float64    `json:"executionPrice"`
+	ExecutionTime     int64       `json:"executionTime"`
+	EstimatedUSDPrice *float64    `json:"estimatedUSDPrice"`
+	Completeness      string      `json:"completeness"`
+	Eligibility       string      `json:"eligibility"` // eligible, ineligible, pending
+	Status            string      `json:"status"`
+	NormalizedQuote   string      `json:"normalizedQuote"`
+	ExpectedCloses    int         `json:"expectedCloses"`
+	ValidCloses       int         `json:"validCloses"`
+	Issues            []DataIssue `json:"issues"`
 }
 
 type Recommendation struct {
@@ -138,4 +161,9 @@ type Result struct {
 	Portfolio            PortfolioEstimate     `json:"portfolio"`
 	Stop                 StopResult            `json:"stop"`
 	Warnings             []string              `json:"warnings"`
+	SignalReady          bool                  `json:"signalReady"`
+	ReadyAssets          int                   `json:"readyAssets"`
+	PendingAssets        int                   `json:"pendingAssets"`
+	IneligibleAssets     int                   `json:"ineligibleAssets"`
+	Issues               []DataIssue           `json:"issues"`
 }

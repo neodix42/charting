@@ -37,6 +37,9 @@ func TestSnapshotPeriodReadsOneUnionAndExportsShiftedRebasedTables(t *testing.T)
 	if err != nil || r.RequestedDays != 3 || r.ExportedDays != 3 || r.FileCount != 12 || r.CommonStartTime != last-86*day || r.FirstEndTime != last-2*day || r.LastEndTime != last {
 		t.Fatal(r, err)
 	}
+	if r.Directory != filepath.Join(m.opts.Profile, "snapshots") {
+		t.Fatal("completion omitted actual destination", r.Directory)
+	}
 	if len(f.historyCalls) != 2 {
 		t.Fatal("refetched per day", len(f.historyCalls))
 	}
@@ -63,6 +66,36 @@ func TestSnapshotPeriodReadsOneUnionAndExportsShiftedRebasedTables(t *testing.T)
 	entries, _ := os.ReadDir(filepath.Join(m.opts.Profile, "snapshots"))
 	if len(entries) != 24 {
 		t.Fatal("overwrote repeated files", len(entries))
+	}
+}
+
+func TestSnapshotPeriodReportsCapturedCustomDestination(t *testing.T) {
+	f := source()
+	m := fixture(t, f)
+	directory := filepath.Join(t.TempDir(), "exported snapshots")
+	nextDirectory := filepath.Join(t.TempDir(), "next snapshots")
+	if _, err := m.ConfigureSnapshotDirectory(directory); err != nil {
+		t.Fatal(err)
+	}
+	var changed sync.Once
+	f.history = func(_ context.Context, _ domain.FeedKey, from, to int64, _ int) ([]domain.Candle, error) {
+		changed.Do(func() {
+			if _, err := m.ConfigureSnapshotDirectory(nextDirectory); err != nil {
+				t.Error(err)
+			}
+		})
+		return candles(from, to, 100), nil
+	}
+	r, err := m.ExportSnapshotPeriod(context.Background(), "captured-directory", View{Weeks: 2, Assets: []string{"BTC"}}, []int{2}, 0, 2)
+	if err != nil || r.Directory != directory {
+		t.Fatal("completion must identify the exported batch, not later settings", r, err)
+	}
+	files, err := os.ReadDir(r.Directory)
+	if err != nil || len(files) != r.FileCount || len(files) != 2 {
+		t.Fatal(files, err)
+	}
+	if current, err := m.SnapshotDirectory(); err != nil || current != nextDirectory {
+		t.Fatal(current, err)
 	}
 }
 func TestSnapshotPeriodSharedListingGapsAndPinnedDate(t *testing.T) {

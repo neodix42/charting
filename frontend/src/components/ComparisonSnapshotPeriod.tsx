@@ -89,6 +89,7 @@ export function ComparisonSnapshotPeriod({api,selection,origin,onClose}:{api:Com
   <h2>{result?'Snapshot period complete':'Snapshot period'}</h2>
   {result?<>
    <p><strong>{result.exportedDays} of {result.requestedDays} days exported</strong> · {result.fileCount} files.</p>
+   <p className="comparison-snapshot-destination">Saved in <code aria-label="Snapshot files location">{result.directory}</code></p>
    <p>Common start date: <strong>{comparisonDate(result.commonStartTime)} UTC</strong></p>
    {result.exportedDays<result.requestedDays&&<p className="muted">Dates without a shared starting candle or completed close for every selected asset were excluded.</p>}
    <div className="modal-actions"><button ref={closeButton} type="button" onClick={()=>void dismiss()}>Close</button></div>

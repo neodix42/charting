@@ -96,13 +96,15 @@ test('Snapshot period validates days, traps focus and exports hidden selected as
  for(const value of ['0','1.5','367','']){await input.fill(value);await expect(exportButton).toBeDisabled();await expect(dialog.getByRole('alert')).toContainText('1 to 366');}
  await input.fill('5');await exportButton.click();await expect(dialog).toContainText('3 of 5 days exported');await expect(dialog).toContainText('12 files.');await expect(dialog).toContainText(`${comparisonDate(shown.panels[0].lastClosedTime-86*day)} UTC`);
  expect(await periodRequests(page)).toEqual([{requestId:expect.stringMatching(/^comparison-snapshot-/),view:{weeks:4,assets:['BTC','ETH','TON','HYPE','ZEN','APT','NEAR']},periods:[2,4,8,12],endTime:shown.panels[0].lastClosedTime,days:5}]);
- await expect(dialog).toContainText('Dates without a shared starting candle');await expect(dialog).not.toContainText('/snapshots/');expect(await groupCalls(page)).toBe(groups);
+ await expect(dialog).toContainText('Dates without a shared starting candle');await expect(dialog.getByLabel('Snapshot files location')).toHaveText('/explicit-test/snapshots');expect(await groupCalls(page)).toBe(groups);
  await dialog.getByRole('button',{name:'Close',exact:true}).click();await expect(periodButton(page)).toBeFocused();await expect(legend(page,2,'BTC')).toHaveAttribute('aria-pressed','false');
 });
 
 test('Snapshot period uses the saved custom Single chart period and reports one file per day',async({page})=>{
  await saved(page,26,['BTC','ETH']);await openTestApp(page);await enter(page);await loaded(page,[2,2,2,2]);await layout(page,'Single chart').click();await expect(page.getByTestId('comparison-chart')).toHaveCount(1);
+ await page.evaluate(()=>(window as any).__testComparisonSnapshotPeriodResult({directory:'/custom destination/exported snapshots'}));
  await periodButton(page).click();const dialog=periodDialog(page);await dialog.getByRole('spinbutton',{name:'Number of days',exact:true}).fill('2');await dialog.getByRole('button',{name:'Export',exact:true}).click();
+ await expect(dialog.getByLabel('Snapshot files location')).toHaveText('/custom destination/exported snapshots');
  await expect(dialog).toContainText('2 of 2 days exported');await expect(dialog).toContainText('2 files.');expect((await periodRequests(page))[0]).toMatchObject({view:{weeks:26,assets:['BTC','ETH']},periods:[26],days:2});await dialog.press('Escape');await expect(dialog).toHaveCount(0);await expect(periodButton(page)).toBeFocused();
 });
 

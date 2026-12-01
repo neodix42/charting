@@ -9,7 +9,7 @@ export interface ComparisonPoint {time:number;close:number|null;pct:number|null}
 export interface ComparisonSeries {asset:ComparisonAsset;points:ComparisonPoint[];error:string}
 export interface ComparisonResult {requestId:string;weeks:number;baselineTime:number;lastClosedTime:number;asOf:number;series:ComparisonSeries[];warnings:string[]}
 export interface ComparisonOverview {requestId:string;panels:ComparisonResult[]}
-export interface ComparisonSnapshotPeriodResult {requestedDays:number;exportedDays:number;fileCount:number;commonStartTime:number;firstEndTime:number;lastEndTime:number}
+export interface ComparisonSnapshotPeriodResult {directory:string;requestedDays:number;exportedDays:number;fileCount:number;commonStartTime:number;firstEndTime:number;lastEndTime:number}
 export interface ComparisonSnapshotAssetCoverage {asset:ComparisonAsset;availableDays:number;missingDays:number;excludedDays:number;firstAvailableTime?:number;lastAvailableTime?:number;error?:string}
 export interface ComparisonSnapshotPeriodCoverage {requestedDays:number;requiredStartTime:number;lastEndTime:number;chartWeeks:number;eligibleDays:number;assets:ComparisonSnapshotAssetCoverage[]}
 export const COMPARISON_MAX_SNAPSHOT_DAYS=366,COMPARISON_MAX_HISTORY_DAYS=3650;

@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {ComparisonAsset,ComparisonBackend} from '../workspace/comparison';
 import {comparisonExchange,comparisonIdentity,comparisonLabel,comparisonPercent,comparisonPrice,comparisonSelectionLabel,comparisonSource} from '../workspace/comparison';
-import type {RotationConfig,RotationProgress,RotationResult,RotationSortKey} from '../workspace/rotation';
+import type {RotationConfig,RotationDataIssue,RotationProgress,RotationResult,RotationSortKey} from '../workspace/rotation';
 import {defaultRotationConfig,rotationDateInput,rotationDateTime,rotationMoney,rotationTimestamp,rotationUnits,sortRotationAssets} from '../workspace/rotation';
 import {errorText} from '../types';
 import './ComparisonRotation.css';
@@ -11,6 +11,37 @@ export interface RotationSelection {ids:string[];assets:ComparisonAsset[]}
 const headings:Array<[RotationSortKey,string]>=[['rank','Rank'],['instrument','Instrument'],['exchange','Exchange'],['market','Market type'],['quote','Quote currency'],['historicalPrice','Historical starting price'],['latestPrice','Latest completed price'],['return90d','90-day return (%) · USD normalized'],['completeness','Data completeness'],['eligibility','Eligibility'],['status','Status or exclusion reason']];
 type Inputs={mode:'latest'|'monthly';currentHolding:string;portfolioValue:string;feePercent:string;trailingStopPercent:string;highWatermark:string;equityDate:string;watermarkDate:string;triggerDate:string;exitDate:string};
 const initialInputs=():Inputs=>{const config=defaultRotationConfig();return{mode:config.mode,currentHolding:config.currentHolding,portfolioValue:String(config.portfolioValue),feePercent:String(config.feePercent),trailingStopPercent:String(config.trailingStopPercent),highWatermark:'',equityDate:'',watermarkDate:'',triggerDate:'',exitDate:''};};
+
+/** Explain server-validated prerequisites without recreating strategy rules. */
+function RotationRequirements({result,onLatest}:{result:RotationResult;onLatest():void}){
+ const issues=result.issues??[],signal=issues.filter(issue=>issue.stage==='signal'&&issue.blocking),excludedIssues=issues.filter(issue=>issue.stage==='signal'&&!issue.blocking),execution=issues.filter(issue=>issue.stage==='execution'),portfolio=issues.filter(issue=>issue.stage==='portfolio'),optionalStop=issues.filter(issue=>issue.stage==='stop');
+ const ready=result.readyAssets??result.assets.filter(row=>row.eligibility==='eligible').length,pending=result.pendingAssets??result.assets.filter(row=>row.eligibility==='pending').length,excluded=result.ineligibleAssets??result.assets.filter(row=>row.eligibility==='ineligible').length;
+ const issueCard=(issue:RotationDataIssue,index:number)=>{
+  const row=result.assets.find(row=>row.asset.id===issue.assetId),dates=issue.dates??[],visibleDates=dates.slice(0,6),remaining=dates.slice(6);
+  return <li key={`${issue.stage}-${issue.assetId??'portfolio'}-${issue.code}-${index}`} className="rotation-issue" data-issue-code={issue.code}>
+   {row&&<p className="rotation-issue-market"><strong>{row.asset.symbol}</strong> · {comparisonExchange(row.asset.exchange)} · {row.asset.market} · {row.asset.nativeId}<small>{row.expectedCloses>0?`${row.validCloses} of ${row.expectedCloses} required trading closes usable`:'Daily coverage is not verified'}</small></p>}
+   <p><strong>{issue.message}</strong></p>
+   {dates.length>0&&<div className="rotation-issue-dates"><span>Affected UTC candle dates{issue.count?` (${issue.count})`:''}: </span>{visibleDates.map(time=>rotationDateInput(time)).join(', ')}{remaining.length>0&&<details><summary>Show {remaining.length} more affected dates</summary><p>{remaining.map(time=>rotationDateInput(time)).join(', ')}</p></details>}</div>}
+   {!!issue.fromTime&&!!issue.toTime&&<p className="rotation-issue-range">Required daily range: {rotationDateInput(issue.fromTime)} through {rotationDateInput(issue.toTime)} UTC.</p>}
+   {!!issue.availableAt&&<p className="rotation-issue-ready">Available no earlier than <strong>{rotationTimestamp(issue.availableAt)}</strong>, after the candle completes. Retrying before then cannot provide a completed close.</p>}
+   <p className="rotation-issue-action">{issue.action}</p>
+  </li>;
+ };
+ // Legacy/in-flight replies may not yet contain structured details. Preserve
+ // their exact source error rather than presenting an empty readiness panel.
+ const legacyPending=result.assets.filter(row=>row.eligibility==='pending'&&!signal.some(issue=>issue.assetId===row.asset.id));
+ return <section className="rotation-requirements" aria-label="What is needed for rotation analysis">
+  <h3>What is needed</h3>
+  <p className="rotation-readiness"><strong>Signal data: {ready} of {result.assets.length} selected markets ready.</strong> {pending>0?`${pending} pending; the momentum ranking remains provisional.`:ready===0?'No eligible market has a usable signal.':'No unresolved signal-data blocker.'}{excluded>0&&` ${excluded} excluded from ranking.`}</p>
+  <p className="rotation-required-range">90-calendar-day signal: {rotationDateInput(result.signalStart)} through {rotationDateInput(result.signalEnd)} UTC. Continuous markets require all 91 completed daily closes; scheduled markets require every close in their verified trading calendar.</p>
+  {(signal.length>0||legacyPending.length>0)&&<div className="rotation-required-group" role="region" aria-label="Signal data to resolve"><h4>Market data to resolve</h4><ul>{signal.map(issueCard)}{legacyPending.map(row=><li key={row.asset.id} className="rotation-issue"><p><strong>{row.asset.symbol} · {comparisonExchange(row.asset.exchange)} · {row.asset.nativeId}</strong></p><p>{row.status}</p><p>Recalculate to retrieve dated diagnostics for this exact market. Do not substitute another exchange or assume missing candles are valid.</p></li>)}</ul>{signal.some(issue=>issue.code==='zero_volume'||issue.code==='unavailable_volume')&&<p className="rotation-issue-note">A candle with zero or unavailable volume is unusable for this strategy, even if its price is present. Downloading that same candle again cannot make it valid. Verify the exact provider's daily history, retry when usable data is available, or deliberately change the selected universe before a new analysis.</p>}</div>}
+  {excludedIssues.length>0&&<div className="rotation-required-group" role="region" aria-label="Excluded rotation markets"><h4>Excluded from ranking</h4><ul>{excludedIssues.map(issueCard)}</ul><p>These known exclusions are separate from temporary data failures; the remaining eligible markets can still be ranked.</p></div>}
+  {execution.length>0&&<div className="rotation-required-group" role="region" aria-label="Execution requirements"><h4>{execution.some(issue=>issue.code==='waiting_close')?'Scheduled execution is waiting':'Execution data to resolve'}</h4><ul>{execution.map(issueCard)}</ul>{result.mode==='monthly'&&execution.some(issue=>issue.code==='waiting_close')&&<><p>Use the latest completed candles for an immediate analytical review. This does not resolve any signal-data issues listed above or authorize an extra monthly rotation.</p><button type="button" onClick={onLatest}>Analyze latest completed candles</button></>}</div>}
+  {portfolio.length>0&&<div className="rotation-required-group" role="region" aria-label="Portfolio estimate requirements"><h4>Hypothetical estimate requirements</h4><ul>{portfolio.map(issueCard)}</ul></div>}
+  <div className="rotation-stop-requirement" role="region" aria-label="Optional stop requirements"><h4>Optional daily trailing stop</h4>{result.recommendation.currentHolding==='CASH'?<p>Inactive while holding USD cash. No invested-period high-water mark or historical portfolio state is needed for the momentum ranking.</p>:<><p>High-water mark and dated closing equity are needed only to evaluate the optional stop. Missing stop history does not make otherwise complete momentum data unavailable.</p>{optionalStop.length>0?<ul>{optionalStop.map(issueCard)}</ul>:<p>{result.stop.reason}</p>}</>}</div>
+ </section>;
+}
+
 export function ComparisonRotation({api,selection,origin,onClose}:{api:ComparisonBackend;selection:RotationSelection;origin:HTMLElement|null;onClose():void}){
  const [inputs,setInputs]=useState<Inputs>(initialInputs),[result,setResult]=useState<RotationResult|null>(null),[busy,setBusy]=useState(false),[cancelling,setCancelling]=useState(false),[error,setError]=useState(''),[progress,setProgress]=useState<RotationProgress|null>(null),[sort,setSort]=useState<{key:RotationSortKey;descending:boolean}>({key:'rank',descending:false});
  const dialog=useRef<HTMLElement>(null),heading=useRef<HTMLHeadingElement>(null),alive=useRef(false),request=useRef<string|null>(null),cancelLock=useRef(false),close=useRef<()=>void>(()=>{});
@@ -29,10 +60,10 @@ export function ComparisonRotation({api,selection,origin,onClose}:{api:Compariso
   }
   return value;
  };
- const analyze=async()=>{
+ const analyze=async(mode?:Inputs['mode'])=>{
   if(request.current||cancelLock.current)return;
   let value:RotationConfig;
-  try{value=config();if(!selection.ids.length)throw Error('No selected instruments. Add assets to Comparison, then open 90-Day Rotation again.');}
+  try{value=config();if(mode)value.mode=mode;if(!selection.ids.length)throw Error('No selected instruments. Add assets to Comparison, then open 90-Day Rotation again.');}
   catch(reason){setError(errorText(reason));setResult(null);return;}
   const id=`comparison-rotation-${crypto.randomUUID()}`;request.current=id;setBusy(true);setError('');setResult(null);setProgress(null);
   let polling=true,timer:ReturnType<typeof setTimeout>|undefined;
@@ -104,7 +135,8 @@ export function ComparisonRotation({api,selection,origin,onClose}:{api:Compariso
   {result&&recommendation&&<div className="rotation-results" aria-live="polite">
    <section className="rotation-summary" aria-label="Rotation recommendation">
     <div><span className="muted">Recommended action</span><h3 className={recommendation.action==='ANALYSIS PENDING'?'rotation-pending':''}>{recommendation.action}</h3><p>{recommendation.reason}</p></div>
-    <dl><div><dt>Recommended instrument / exchange</dt><dd>{recommendation.instrument?<>{recommendation.instrument.symbol} · {comparisonExchange(recommendation.instrument.exchange)} · {recommendation.instrument.nativeId}</>:recommendation.action==='ANALYSIS PENDING'?'Pending; no target allocation':'Cash (USD)'}</dd></div><div><dt>Current holding</dt><dd>{label(recommendation.currentHolding)}</dd></div><div><dt>Recommended allocation</dt><dd>{recommendation.action==='ANALYSIS PENDING'?'Pending':`${recommendation.allocationPercent}%`}</dd></div><div><dt>Latest completed signal candle</dt><dd>{reference?comparisonPrice(reference.latestPrice,reference.asset.quoteAsset):'—'}<small>{rotationTimestamp(reference?.endTime)} (candle start)</small></dd></div><div><dt>Signal start / end</dt><dd>{rotationTimestamp(result.signalStart)}<small>through {rotationTimestamp(result.signalEnd)} (candle starts)</small></dd></div><div><dt>Next scheduled monthly review</dt><dd>{rotationTimestamp(result.nextReviewTime)}</dd></div></dl>
+    <RotationRequirements result={result} onLatest={()=>{setInputs(previous=>({...previous,mode:'latest'}));void analyze('latest');}}/>
+    <dl><div><dt>Recommended instrument / exchange</dt><dd>{recommendation.instrument?<>{recommendation.instrument.symbol} · {comparisonExchange(recommendation.instrument.exchange)} · {recommendation.instrument.nativeId}</>:recommendation.action==='ANALYSIS PENDING'?'Pending; no target allocation':'Cash (USD)'}</dd></div><div><dt>Current holding</dt><dd>{label(recommendation.currentHolding)}</dd></div><div><dt>Recommended allocation</dt><dd>{recommendation.action==='ANALYSIS PENDING'?'Pending':`${recommendation.allocationPercent}%`}</dd></div><div><dt>{recommendation.action==='ANALYSIS PENDING'?'Highest-ranked available candle (not a final winner)':'Latest completed signal candle'}</dt><dd>{reference?comparisonPrice(reference.latestPrice,reference.asset.quoteAsset):'—'}<small>{rotationTimestamp(reference?.endTime)} (candle start)</small></dd></div><div><dt>Signal start / end</dt><dd>{rotationTimestamp(result.signalStart)}<small>through {rotationTimestamp(result.signalEnd)} (candle starts)</small></dd></div><div><dt>Next scheduled monthly review</dt><dd>{rotationTimestamp(result.nextReviewTime)}</dd></div></dl>
     {result.mode==='latest'?<p className="rotation-schedule">Immediate analytical recommendation: this is what a review of the latest completed candles would suggest now. It does not create an extra monthly rotation date.</p>:<p className="rotation-schedule">Monthly review boundary: {rotationTimestamp(result.reviewTime)}. Signal uses candle starts T−24h / T−91d. Modeled execution uses the first verified trading candle at or after T, after it completes. {result.monthlyActionAllowed?'This scheduled action is available at its modeled execution boundary.':'No new monthly rotation is permitted now; this is a model of the scheduled review.'}</p>}
     {result.mode==='monthly'&&<p>Modeled execution candle: {rotationTimestamp(result.executionTime)} · {result.executionReady?'Completed':'Execution price pending; unfinished candles are excluded'}. {winner?.executionPrice!==null&&winner?.executionPrice!==undefined&&<>Modeled price: {comparisonPrice(winner.executionPrice,winner.asset.quoteAsset)}.</>}</p>}
    </section>

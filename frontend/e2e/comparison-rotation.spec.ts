@@ -14,7 +14,7 @@ test('Rotation freezes every selected exact market and displays a read-only allo
  expect(calls[0].config).toEqual({mode:'latest',currentHolding:'CASH',portfolioValue:10000,feePercent:.1,trailingStopPercent:30});
  await expect(recommendation(page).getByRole('heading',{name:'BUY',exact:true})).toBeVisible();await expect(recommendation(page)).toContainText('100%');await expect(recommendation(page)).toContainText('Immediate analytical recommendation');
  await expect(dialog(page).getByRole('table')).toBeVisible();await expect(dialog(page).locator('tbody tr')).toHaveCount(7);await expect(dialog(page).locator('[data-winner=true]')).toContainText('BTC');
- await expect(dialog(page).getByRole('region',{name:'Daily trailing stop',exact:true})).toContainText('cannot be evaluated');await expect(dialog(page)).toContainText('not executable broker orders');await expect(dialog(page)).toContainText('1× long');
+ await expect(dialog(page).getByRole('region',{name:'Daily trailing stop',exact:true})).toContainText('inactive');await expect(dialog(page)).toContainText('not executable broker orders');await expect(dialog(page)).toContainText('1× long');
  await page.keyboard.press('Escape');await expect(dialog(page)).toHaveCount(0);await expect(button(page)).toBeFocused();
 });
 

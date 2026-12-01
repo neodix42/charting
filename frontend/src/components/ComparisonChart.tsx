@@ -173,6 +173,7 @@ export function ComparisonChart({result,hiddenAssets,onToggleAsset,chartId='sing
  // A retained closed-data snapshot can outlive its retrieval day. Its label
  // follows the present UTC boundary without changing any stored candle values.
  const historical=result.lastClosedTime<Math.floor(Date.now()/86400000)*86400-86400;
+ const readout=`${comparisonDate(date)} UTC${hover===null?historical?' · Final daily close in this window':' · Latest completed daily close':''}`;
  return <div className={`comparison-chart${fillAvailable?' comparison-chart-fluid':''}`}>
   <div className="comparison-chart-heading"><div><h2>{title??'Change since the start of the period'}</h2><p>Daily market closes relative to {comparisonDate(result.baselineTime)} · UTC</p></div><button type="button" onClick={()=>chartRef.current?.timeScale().fitContent()}>Show entire period</button></div>
   {error&&<p className="screener-error" role="alert">{error}</p>}
@@ -181,8 +182,9 @@ export function ComparisonChart({result,hiddenAssets,onToggleAsset,chartId='sing
   <div className="comparison-legend" aria-label="Comparison legend">{usable.map(series=>{
    const point=series.points.find(point=>point.time===date);
    const id=comparisonIdentity(series.asset),label=comparisonSeriesLabel(series.asset,usable.map(item=>item.asset)),visible=!hiddenAssets.has(id);
-   return <button type="button" key={id} data-comparison-id={id} aria-label={label} aria-pressed={visible} data-highlighted={visible&&focus===id} title={`${comparisonSource(series.asset)} · ${series.asset.nativeId}`} onClick={()=>onToggleAsset(id)}><i style={{background:visible?comparisonColor(comparisonIdentity(series.asset)):'var(--muted)'}}/><strong>{label}</strong><span className={(point?.pct??0)<0?'down':'up'}>{comparisonPercent(point?.pct)}</span><small className="comparison-legend-price">Close {comparisonPrice(point?.close,series.asset.quoteAsset)}</small></button>;
+   const percent=comparisonPercent(point?.pct),price=`Close ${comparisonPrice(point?.close,series.asset.quoteAsset)}`;
+   return <button type="button" key={id} data-comparison-id={id} aria-label={label} aria-description={`${percent} · ${price} · ${comparisonDate(date)} UTC`} aria-pressed={visible} data-highlighted={visible&&focus===id} title={`${comparisonSource(series.asset)} · ${series.asset.nativeId}`} onClick={()=>onToggleAsset(id)}><i style={{background:visible?comparisonColor(comparisonIdentity(series.asset)):'var(--muted)'}}/><strong className="comparison-legend-name" title={label}>{label}</strong><span className={`comparison-legend-percent ${(point?.pct??0)<0?'down':'up'}`} title={`${percent} · ${comparisonDate(date)} UTC`}>{percent}</span><small className="comparison-legend-price" title={`${price} · ${comparisonDate(date)} UTC`}>{price}</small></button>;
   })}</div>
-  <p className="comparison-readout" aria-live="off">{comparisonDate(date)} UTC{hover===null?historical?' · Final daily close in this window':' · Latest completed daily close':''}</p>
+  <p className="comparison-readout" aria-live="off" title={readout}>{readout}</p>
  </div>;
 }
