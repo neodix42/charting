@@ -163,6 +163,17 @@ func ParseTrades(data []byte, product string) ([]Trade, error) {
 }
 
 func (a *publicAdapter) Stream(ctx context.Context, k domain.FeedKey, emit func([]domain.Candle, domain.Health)) error {
+	return a.stream(ctx, k, nil, emit)
+}
+
+// StreamWithSnapshot reuses accepted restored candles for initial coverage.
+// The socket listener is still installed before REST starts; cached prices
+// neither establish live health nor manufacture missing/finished candles.
+func (a *publicAdapter) StreamWithSnapshot(ctx context.Context, k domain.FeedKey, snapshot []domain.Candle, emit func([]domain.Candle, domain.Health)) error {
+	return a.stream(ctx, k, snapshot, emit)
+}
+
+func (a *publicAdapter) stream(ctx context.Context, k domain.FeedKey, snapshot []domain.Candle, emit func([]domain.Candle, domain.Health)) error {
 	if err := a.validate(k); err != nil {
 		return err
 	}
@@ -209,6 +220,12 @@ func (a *publicAdapter) Stream(ctx context.Context, k domain.FeedKey, emit func(
 		emit(bars, h)
 	}
 	native := NewNativeSeries(512)
+	for _, c := range snapshot {
+		if validBootstrapCandle(c, duration) {
+			c.SourceRevision = 0 // Previous transport/process revisions are incomparable.
+			native.Apply(c)
+		}
+	}
 	trades := NewTradeAggregator(duration, time.Now().Unix())
 	health := domain.Health{State: "connecting", Reason: "Opening public " + k.Market + " stream"}
 	send(nil, health)
@@ -235,7 +252,7 @@ func (a *publicAdapter) Stream(ctx context.Context, k domain.FeedKey, emit func(
 		initial = false
 		from := repairFrom
 		if first {
-			from = BucketStart(lastFetch.Unix(), duration) - 499*duration
+			from = initialRepairFrom(lastFetch.Unix(), duration, snapshot)
 		}
 		if from == 0 {
 			from = BucketStart(lastFetch.Unix(), duration) - 3*duration
@@ -516,6 +533,32 @@ func (a *publicAdapter) Stream(ctx context.Context, k domain.FeedKey, emit func(
 			}
 		}
 	}
+}
+
+func validBootstrapCandle(c domain.Candle, duration int64) bool {
+	return duration > 0 && c.Validate() == nil && BucketStart(c.Time, duration) == c.Time && c.Closed &&
+		(c.Quality == "authoritative" || c.Quality == "live") && !c.Synthetic && !c.Approximate
+}
+
+// initialRepairFrom retains the normal 500-bucket visible-history target, but
+// skips its already accepted contiguous prefix. Gaps, provisional observations
+// and old/sparse viewports do not prove coverage. The last closed/current pair
+// remains an overlap to reconcile the live handover without refetching 500 bars.
+func initialRepairFrom(now, duration int64, snapshot []domain.Candle) int64 {
+	current := BucketStart(now, duration)
+	first := max(int64(0), current-499*duration)
+	covered := make(map[int64]bool, len(snapshot))
+	for _, c := range snapshot {
+		if validBootstrapCandle(c, duration) {
+			covered[c.Time] = true
+		}
+	}
+	for at := first; at < current; at += duration {
+		if !covered[at] {
+			return at
+		}
+	}
+	return max(first, current-duration)
 }
 func lower(s string) string {
 	b := []byte(s)

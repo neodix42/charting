@@ -49,12 +49,12 @@ func TestDailyWeeklyStreamResumesConfirmedCoverageWithLocalHistoryAfterRestart(t
 				checkLocal := func(manager *Manager) {
 					t.Helper()
 					bars, err := manager.CachedCandles(key, 0, 0, 10)
-					if err != nil || len(bars) != 3 || bars[2].Time != start+5*step {
-						t.Fatalf("closed local candles unavailable before login: %+v %v", bars, err)
+					if err != nil || len(bars) != 4 || bars[2].Time != start+5*step || bars[3].Time != start+6*step || bars[3].Closed || bars[3].Quality != "provisional" {
+						t.Fatalf("local closed/developing candles unavailable before login: %+v %v", bars, err)
 					}
-					for _, bar := range bars {
+					for _, bar := range bars[:3] {
 						if !bar.Closed || bar.SourceRevision != 0 {
-							t.Fatalf("provisional/session-specific candle persisted: %+v", bar)
+							t.Fatalf("closed/session-specific candle metadata changed: %+v", bar)
 						}
 					}
 					bars, err = manager.History(context.Background(), key, start, start+3*step, 10)

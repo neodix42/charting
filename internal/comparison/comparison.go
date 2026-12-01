@@ -388,7 +388,10 @@ func (m *Manager) seriesForPeriods(ctx context.Context, id string, asset Asset, 
 	cached, found := m.pages[key]
 	m.mu.Unlock()
 	var bars []domain.Candle
-	reused := found && m.opts.Now().Sub(cached.At) < time.Minute
+	// Complete authoritative past D1 pages do not age out every minute. Their
+	// exact source and UTC range identify immutable completed observations;
+	// the bounded page map still evicts older windows when capacity is reached.
+	reused := found
 	if reused {
 		bars = append([]domain.Candle(nil), cached.Bars...)
 	} else {

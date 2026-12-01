@@ -170,7 +170,9 @@ export function ComparisonChart({result,hiddenAssets,onToggleAsset,chartId='sing
  useEffect(()=>{applyCursor.current?.(cursor);},[cursor,hiddenAssets,result,chartId,height,fillAvailable]);
  useEffect(()=>{chartRef.current?.applyOptions({layout:{fontSize:chartFontSize(12,fontSize)}});},[fontSize]);
  const date=hover??result.lastClosedTime;
- const historical=result.lastClosedTime<Math.floor(result.asOf/86400)*86400-86400;
+ // A retained closed-data snapshot can outlive its retrieval day. Its label
+ // follows the present UTC boundary without changing any stored candle values.
+ const historical=result.lastClosedTime<Math.floor(Date.now()/86400000)*86400-86400;
  return <div className={`comparison-chart${fillAvailable?' comparison-chart-fluid':''}`}>
   <div className="comparison-chart-heading"><div><h2>{title??'Change since the start of the period'}</h2><p>Daily market closes relative to {comparisonDate(result.baselineTime)} · UTC</p></div><button type="button" onClick={()=>chartRef.current?.timeScale().fitContent()}>Show entire period</button></div>
   {error&&<p className="screener-error" role="alert">{error}</p>}

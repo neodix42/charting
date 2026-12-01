@@ -12,8 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"cryptodesk/internal/candlecache"
 	"cryptodesk/internal/domain"
@@ -23,6 +25,7 @@ import (
 const chartCoverageVersion = 1
 const chartCoverageBytes = 4 * 1024 * 1024
 const chartCoverageEntries = 8192
+const chartSnapshotFlushInterval = time.Second
 
 type chartHistorySpan struct {
 	From int64 `json:"from"`
@@ -44,15 +47,20 @@ type chartCoverageState struct {
 // cause a repeated provider query, never a falsely complete range. Timestamp
 // fingerprints also invalidate proofs if their database/rows disappear.
 type chartHistoryCache struct {
-	mu         sync.Mutex
-	store      *candlecache.Store
-	path       string
-	coverage   []chartHistoryCoverage
-	generation map[domain.FeedKey]uint64
-	gate       chan struct{}
-	now        func() time.Time
-	closed     bool
-	writes     uint64
+	mu               sync.Mutex
+	store            *candlecache.Store
+	path             string
+	coverage         []chartHistoryCoverage
+	generation       map[domain.FeedKey]uint64
+	gate             chan struct{}
+	now              func() time.Time
+	closed           bool
+	writes           uint64
+	pending          map[domain.FeedKey]map[int64]domain.Candle
+	pendingCount     int
+	snapshotTimer    *time.Timer
+	snapshotInterval time.Duration
+	snapshotResult   func(error)
 }
 
 func openChartHistoryCache(directory string) (*chartHistoryCache, error) {
@@ -93,7 +101,8 @@ func openChartHistoryCache(directory string) (*chartHistoryCache, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &chartHistoryCache{store: store, path: path, coverage: state.Entries, generation: map[domain.FeedKey]uint64{}, gate: make(chan struct{}, 1), now: time.Now}, nil
+	return &chartHistoryCache{store: store, path: path, coverage: state.Entries, generation: map[domain.FeedKey]uint64{}, gate: make(chan struct{}, 1), now: time.Now,
+		pending: map[domain.FeedKey]map[int64]domain.Candle{}, snapshotInterval: chartSnapshotFlushInterval}, nil
 }
 
 func (m *Manager) chartCacheLocked() (*chartHistoryCache, error) {
@@ -114,6 +123,8 @@ func (m *Manager) chartCacheLocked() (*chartHistoryCache, error) {
 			return nil, err
 		}
 		m.chartCacheError = ""
+		cache := m.chartCache
+		cache.snapshotResult = func(err error) { m.chartCacheResult(cache, err, err == nil) }
 	}
 	return m.chartCache, nil
 }
@@ -125,6 +136,13 @@ func (m *Manager) closeChartCacheLocked() {
 		c := m.chartCache
 		c.mu.Lock()
 		c.closed = true
+		if c.snapshotTimer != nil {
+			c.snapshotTimer.Stop()
+			c.snapshotTimer = nil
+		}
+		if err := c.flushPendingLocked(); err != nil {
+			m.chartCacheError = "Dukascopy local history: " + err.Error()
+		}
 		if err := c.store.Close(); err != nil {
 			m.chartCacheError = "Dukascopy local history: " + err.Error()
 		}
@@ -170,7 +188,7 @@ func (m *Manager) CachedCandles(key domain.FeedKey, from, to int64, limit int) (
 		return []domain.Candle{}, nil
 	}
 	c.mu.Lock()
-	bars, err := c.store.Range(key, from, to, limit)
+	bars, err := c.cachedRangeLocked(key, from, to, limit)
 	c.mu.Unlock()
 	for i := range bars {
 		bars[i].SourceRevision = 0
@@ -191,15 +209,23 @@ func (m *Manager) StoreCandles(key domain.FeedKey, bars []domain.Candle) (writeE
 	if err := validateKey(key); err != nil {
 		return err
 	}
-	// Provisional tick updates stay in memory. Native closed-bar commits are
-	// infrequent and durable without a synchronous SQLite fsync for every quote.
+	// Closed-bar commits remain immediately durable. Developing snapshots are
+	// coalesced for at most one second and drained on close, preserving the latest
+	// actual partial candle without a synchronous SQLite fsync for every quote.
+	bars, err := normalizeBars(key, bars)
+	if err != nil {
+		return m.chartCacheFailure(err)
+	}
 	closed := make([]domain.Candle, 0, len(bars))
 	for _, bar := range bars {
+		if !utf8.ValidString(bar.Quality) || strings.ContainsRune(bar.Quality, 0) {
+			return m.chartCacheFailure(errors.New("invalid developing candle metadata"))
+		}
 		if bar.Closed {
 			closed = append(closed, bar)
 		}
 	}
-	if len(closed) == 0 {
+	if len(bars) == 0 {
 		return nil
 	}
 	m.mu.Lock()
@@ -212,13 +238,148 @@ func (m *Manager) StoreCandles(key domain.FeedKey, bars []domain.Candle) (writeE
 		return nil
 	}
 	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return m.chartCacheResult(c, candlecache.ErrClosed, false)
+	}
+	beforeWrite := c.writes
 	err = c.store.Upsert(key, closed)
 	if err == nil {
 		c.generation[key]++
-		c.writes++
+		if len(closed) > 0 {
+			c.writes++
+		}
+		for _, bar := range closed {
+			c.removePendingLocked(key, bar.Time)
+		}
+		for _, bar := range bars {
+			if !bar.Closed {
+				err = c.queueSnapshotLocked(key, bar)
+				if err != nil {
+					break
+				}
+			}
+		}
 	}
+	wrote := c.writes > beforeWrite
 	c.mu.Unlock()
-	return m.chartCacheResult(c, err, err == nil)
+	return m.chartCacheResult(c, err, err == nil && wrote)
+}
+
+func (c *chartHistoryCache) removePendingLocked(key domain.FeedKey, at int64) {
+	if entries := c.pending[key]; entries != nil {
+		if _, exists := entries[at]; exists {
+			delete(entries, at)
+			c.pendingCount--
+		}
+		if len(entries) == 0 {
+			delete(c.pending, key)
+		}
+	}
+}
+
+func (c *chartHistoryCache) queueSnapshotLocked(key domain.FeedKey, bar domain.Candle) error {
+	if c.pendingCount >= candlecache.MaxRangeLimit {
+		if err := c.flushPendingLocked(); err != nil {
+			return err
+		}
+	}
+	// Disk and pending state share the cache mutex. In particular a delayed
+	// partial snapshot cannot replace a native close already accepted here.
+	stored, err := c.store.Range(key, bar.Time, bar.Time, 1)
+	if err != nil {
+		return err
+	}
+	if len(stored) > 0 && stored[0].Closed {
+		return nil
+	}
+	entries := c.pending[key]
+	if entries == nil {
+		entries = map[int64]domain.Candle{}
+		c.pending[key] = entries
+	}
+	if _, exists := entries[bar.Time]; !exists {
+		c.pendingCount++
+	}
+	entries[bar.Time] = bar
+	if c.snapshotTimer == nil && !c.closed {
+		c.snapshotTimer = time.AfterFunc(c.snapshotInterval, c.flushSnapshots)
+	}
+	return nil
+}
+
+func (c *chartHistoryCache) flushPendingLocked() error {
+	for key, entries := range c.pending {
+		bars := make([]domain.Candle, 0, len(entries))
+		for _, bar := range entries {
+			stored, err := c.store.Range(key, bar.Time, bar.Time, 1)
+			if err != nil {
+				return err
+			}
+			if len(stored) > 0 && stored[0].Closed {
+				continue
+			}
+			bars = append(bars, bar)
+		}
+		if err := c.store.Upsert(key, bars); err != nil {
+			return err
+		}
+		c.pendingCount -= len(entries)
+		delete(c.pending, key)
+		if len(bars) > 0 {
+			c.writes++
+		}
+	}
+	return nil
+}
+
+func (c *chartHistoryCache) flushSnapshots() {
+	c.mu.Lock()
+	c.snapshotTimer = nil
+	if c.closed || c.pendingCount == 0 {
+		c.mu.Unlock()
+		return
+	}
+	err := c.flushPendingLocked()
+	if err != nil && c.pendingCount > 0 {
+		c.snapshotTimer = time.AfterFunc(c.snapshotInterval, c.flushSnapshots)
+	}
+	notify := c.snapshotResult
+	c.mu.Unlock()
+	if notify != nil {
+		notify(err)
+	}
+}
+
+func (c *chartHistoryCache) cachedRangeLocked(key domain.FeedKey, from, to int64, limit int) ([]domain.Candle, error) {
+	bars, err := c.store.Range(key, from, to, limit)
+	if err != nil {
+		return nil, err
+	}
+	byTime := make(map[int64]domain.Candle, len(bars)+len(c.pending[key]))
+	for _, bar := range bars {
+		byTime[bar.Time] = bar
+	}
+	for at, bar := range c.pending[key] {
+		if at < from || to > 0 && at > to {
+			continue
+		}
+		if stored, exists := byTime[at]; !exists || !stored.Closed {
+			byTime[at] = bar
+		}
+	}
+	bars = bars[:0]
+	for _, bar := range byTime {
+		bars = append(bars, bar)
+	}
+	sort.Slice(bars, func(i, j int) bool { return bars[i].Time < bars[j].Time })
+	if limit == 0 {
+		limit = 2000
+	}
+	if len(bars) > limit {
+		bars = bars[len(bars)-limit:]
+	}
+	return bars, nil
 }
 
 func chartTimesFingerprint(bars []domain.Candle) string {
@@ -438,6 +599,18 @@ func (c *chartHistoryCache) recordProofLocked(key domain.FeedKey, from, to int64
 			return errors.New("closed Dukascopy candles were not committed; the catch-up checkpoint was preserved")
 		}
 	}
+	// A saved developing candle is display state, never evidence of completed
+	// history or an empty market session. Let the next history read reconcile it.
+	for _, bar := range bars {
+		if !bar.Closed {
+			return nil
+		}
+	}
+	for at := range c.pending[key] {
+		if at >= from && at < to && !stored[at] {
+			return nil
+		}
+	}
 	entry := chartHistoryCoverage{Key: key, chartHistorySpan: chartHistorySpan{from, to}, Rows: len(bars), Times: chartTimesFingerprint(bars), Stream: stream}
 	entries := make([]chartHistoryCoverage, 0, min(chartCoverageEntries, len(c.coverage)+1))
 	for _, previous := range c.coverage {
@@ -507,7 +680,6 @@ func (c *chartHistoryCache) history(ctx context.Context, key domain.FeedKey, fro
 	// Newest gaps first: once a full latest page is known, unqueried earlier
 	// intervals cannot affect this bounded result and remain unclaimed coverage.
 	sort.Slice(missing, func(i, j int) bool { return missing[i].From > missing[j].From })
-	transient := map[int64]domain.Candle{}
 	for _, gap := range missing {
 		if err := ctx.Err(); err != nil {
 			return nil, localChartError(err)
@@ -542,17 +714,32 @@ func (c *chartHistoryCache) history(ctx context.Context, key domain.FeedKey, fro
 			}
 			updates := make([]domain.Candle, 0, len(bars))
 			for _, bar := range bars {
+				previous, found := byTime[bar.Time]
 				if !bar.Closed {
-					transient[bar.Time] = bar
+					if found && (previous.Closed || c.generation[key] != generation) {
+						continue
+					}
+					if _, exists := c.pending[key][bar.Time]; exists && c.generation[key] != generation {
+						continue
+					}
+					if readErr = c.queueSnapshotLocked(key, bar); readErr != nil {
+						break
+					}
 					continue
 				}
-				previous, found := byTime[bar.Time]
 				if found && (c.generation[key] != generation || (previous.Closed && !bar.Closed)) {
 					continue
 				}
 				updates = append(updates, bar)
 			}
-			readErr = c.store.Upsert(key, updates)
+			if readErr == nil {
+				readErr = c.store.Upsert(key, updates)
+				if readErr == nil {
+					for _, bar := range updates {
+						c.removePendingLocked(key, bar.Time)
+					}
+				}
+			}
 		}
 		if readErr == nil {
 			readErr = c.recordCoverageLocked(key, coverageFrom, min(gap.To, closed))
@@ -563,27 +750,10 @@ func (c *chartHistoryCache) history(ctx context.Context, key domain.FeedKey, fro
 		}
 	}
 	c.mu.Lock()
-	result, err := c.store.Range(key, from, to-1, limit)
+	result, err := c.cachedRangeLocked(key, from, to-1, limit)
 	c.mu.Unlock()
 	if err != nil {
 		return nil, localChartError(err)
-	}
-	merged := make(map[int64]domain.Candle, len(result)+len(transient))
-	for _, bar := range result {
-		merged[bar.Time] = bar
-	}
-	for timestamp, bar := range transient {
-		if existing, found := merged[timestamp]; !found || !existing.Closed {
-			merged[timestamp] = bar
-		}
-	}
-	result = result[:0]
-	for _, bar := range merged {
-		result = append(result, bar)
-	}
-	sort.Slice(result, func(i, j int) bool { return result[i].Time < result[j].Time })
-	if len(result) > limit {
-		result = result[len(result)-limit:]
 	}
 	for i := range result {
 		result[i].SourceRevision = 0

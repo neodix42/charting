@@ -70,6 +70,11 @@ func (a *App) closeServices() {
 			fmt.Fprintln(os.Stderr, "Close candle storage:", err)
 		}
 	}
+	if a.retainedCandles != nil {
+		if err := a.retainedCandles.Close(); err != nil {
+			fmt.Fprintln(os.Stderr, "Close retained chart history:", err)
+		}
+	}
 	if a.store != nil {
 		_ = a.store.Close()
 	}

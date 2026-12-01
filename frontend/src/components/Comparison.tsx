@@ -8,6 +8,7 @@ import {ComparisonSnapshotPeriod,type SnapshotPeriodSelection} from './Compariso
 import {ComparisonRotation,type RotationSelection} from './ComparisonRotation';
 import {comparisonThirdRiseTimes} from '../workspace/comparisonSignals';
 import {rotationSourceID} from '../workspace/rotation';
+import {ComparisonDailyMemory,comparisonClosedDay,comparisonMemoryKey} from '../workspace/comparisonCache';
 import './Comparison.css';
 
 export interface ComparisonHandle {flush():Promise<void>}
@@ -20,6 +21,8 @@ export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visib
  const snapshotLock=useRef(false),snapshotPeriodOrigin=useRef<HTMLButtonElement>(null);
  const [rotation,setRotation]=useState<RotationSelection|null>(null),rotationOrigin=useRef<HTMLButtonElement>(null);
  const mounted=useRef(false),draft=useRef(view),writer=useRef<ComparisonViewWriter|null>(null),epoch=useRef(0),request=useRef<string|null>(null);
+ const memory=useRef(new ComparisonDailyMemory()),displayedKey=useRef<string|null>(null),refreshVersion=useRef(refresh),memoryAPI=useRef(api),catalogMemo=useRef<{api:ComparisonBackend;reload:number;day:number}|null>(null);
+ const [catalogDay,setCatalogDay]=useState(0);
  // Pinned historical windows stay fixed when the latest UTC day changes.
  const automaticRefresh=endTime===0?utcRefresh:0;
  if(!writer.current)writer.current=new ComparisonViewWriter(async value=>{const saved=await api.SaveComparisonView(value);if(mounted.current)setSaveError('');return saved;},reason=>{if(mounted.current)setSaveError(errorText(reason));});
@@ -39,23 +42,33 @@ export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visib
   return()=>{active=false;};
  },[visible,ready,reload,api]);
  useEffect(()=>{
-  if(!visible)return;
+  if(!visible||suspended)return;
+  const day=comparisonClosedDay();
+  if(catalogMemo.current?.api===api&&catalogMemo.current.reload===catalogReload&&catalogMemo.current.day===day)return;
   let active=true;setCatalogError('');
-  void api.GetComparisonCatalog().then(value=>{if(active)setCatalog(value);}).catch(reason=>{if(active)setCatalogError(errorText(reason));});
+  void api.GetComparisonCatalog().then(value=>{if(active){catalogMemo.current={api,reload:catalogReload,day};setCatalog(value);setCatalogDay(day);}}).catch(reason=>{if(active)setCatalogError(errorText(reason));});
   return()=>{active=false;};
- },[visible,catalogReload,api]);
+ },[visible,suspended,catalogReload,utcRefresh,api]);
  useEffect(()=>{
-  if(!visible||suspended||!ready||!catalog)return;
+  if(!visible||suspended||!ready||!catalog||endTime===0&&catalogDay!==comparisonClosedDay())return;
+  if(memoryAPI.current!==api||refreshVersion.current!==refresh){memory.current.clear();memoryAPI.current=api;refreshVersion.current=refresh;}
+  const key=comparisonMemoryKey(view,layout,endTime||comparisonClosedDay(),catalog),cached=memory.current.get(key);
+  if(cached){
+   setLoadError('');setLoading(false);
+   if(displayedKey.current!==key){if(cached.layout==='overview'){setOverview(cached.overview);setResult(null);}else{setResult(cached.result);setOverview(null);}displayedKey.current=key;}
+   return;
+  }
   const version=++epoch.current,id=`comparison-${crypto.randomUUID()}`;request.current=id;setLoadError('');
+  displayedKey.current=null;
   setResult(null);setOverview(null);setSharedCursor(null);
   if(!view.assets.length){setLoading(false);request.current=null;return;}
   setLoading(true);
   const current=()=>mounted.current&&version===epoch.current;
   const selection=copyComparisonView(view);
-  const pending=layout==='overview'?(endTime===0?api.GetComparisonOverview(id,selection):api.GetComparisonOverviewAt(id,selection,endTime)).then(value=>{if(current())setOverview(value);}):(endTime===0?api.GetComparisonDailyChanges(id,selection):api.GetComparisonDailyChangesAt(id,selection,endTime)).then(value=>{if(current())setResult(value);});
+  const pending=layout==='overview'?(endTime===0?api.GetComparisonOverview(id,selection):api.GetComparisonOverviewAt(id,selection,endTime)).then(value=>{if(current()){memory.current.remember(key,{layout:'overview',overview:value});displayedKey.current=key;setOverview(value);}}):(endTime===0?api.GetComparisonDailyChanges(id,selection):api.GetComparisonDailyChangesAt(id,selection,endTime)).then(value=>{if(current()){memory.current.remember(key,{layout:'single',result:value});displayedKey.current=key;setResult(value);}});
   void pending.then(()=>{if(current())setLoading(false);}).catch(reason=>{if(current()){setLoadError(errorText(reason));setLoading(false);}}).finally(()=>{if(request.current===id)request.current=null;});
   return()=>{epoch.current++;if(request.current===id)request.current=null;void api.CancelComparisonRequest(id).catch(()=>{});};
- },[visible,suspended,ready,catalog,view,layout,refresh,automaticRefresh,endTime,api]);
+ },[visible,suspended,ready,catalog,catalogDay,view,layout,refresh,automaticRefresh,endTime,api]);
  useEffect(()=>{
   if(!visible||suspended||!ready)return;
   // Closed daily observations change only after the next UTC day boundary.
@@ -110,7 +123,7 @@ export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visib
     <button ref={rotationOrigin} type="button" disabled={!ready||suspended} onClick={()=>{const assets=view.assets.flatMap(id=>{const asset=sourceFor(id);return asset?[{...asset,id:rotationSourceID(asset)??id}]:[];});setRotation({ids:view.assets.map(id=>{const asset=sourceFor(id);return asset?rotationSourceID(asset)??id:id;}),assets});}}>90-Day Rotation</button>
     </div>
     <div className="comparison-date-controls">
-     <div className="comparison-quick-weeks comparison-date-navigation" role="group" aria-label="Comparison date navigation"><button type="button" disabled={navigationDisabled||through-day<firstPossibleEnd} onClick={()=>setEndTime(value=>(value||through)-day)}>Prev</button><button type="button" disabled={navigationDisabled||endTime===0||endTime>=latestClosedTime} onClick={advanceDate}>Next</button><button type="button" disabled={navigationDisabled} onClick={()=>{if(endTime===0)setRefresh(value=>value+1);else setEndTime(0);}}>Today</button></div>
+     <div className="comparison-quick-weeks comparison-date-navigation" role="group" aria-label="Comparison date navigation"><button type="button" disabled={navigationDisabled||through-day<firstPossibleEnd} onClick={()=>setEndTime(value=>(value||through)-day)}>Prev</button><button type="button" disabled={navigationDisabled||endTime===0||endTime>=latestClosedTime} onClick={advanceDate}>Next</button><button type="button" disabled={navigationDisabled} onClick={()=>{setRefresh(value=>value+1);setEndTime(0);}}>Today</button></div>
      <span className="comparison-end-date">Through {comparisonDate(through)} UTC</span>
     </div>
     {loading&&<span className="muted comparison-toolbar-status" role="status">Loading daily closes…</span>}

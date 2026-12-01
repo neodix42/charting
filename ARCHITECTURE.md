@@ -56,6 +56,21 @@ Construct the initial 1-tab/1-chart workspace only when no saved workspace exist
 
 ## Data ownership
 
+Public candles accepted through market history and streams always enter a private
+`chart-history` SQLite store, separately from the optional user-selected archive.
+The initial chart snapshot waits for cache validation with application cancellation;
+a pending database is not a cache miss. Shutdown stops producers before draining
+both stores. Cached source/market/period identity and closure survive restart.
+Accepted closed bars cannot be reopened by delayed partial snapshots, while real
+closed corrections remain valid. Public adapters receive an immutable restored
+snapshot for their first repair, after subscribing; contiguous verified history
+reduces that repair to the missing suffix plus last-closed/current overlap.
+
+JForex retains account-scoped developing snapshots in a bounded coalescing map,
+flushes at most once per second and drains on normal close. Closed data stays
+synchronously durable. Only closed native history proves coverage or advances
+resume anchors; elapsed wall time never closes an old developing snapshot.
+
 Go owns normalized candles and authoritative per-feed state. Use this feed key:
 `exchange | market=spot | nativeInstrument | interval | candleTimezone=UTC`.
 Coinbase may share one raw trade feed across several requested intervals for the same product.
@@ -167,6 +182,15 @@ Do not call fitContent on every update. Queue updates by candle timestamp, not o
 so a batched flush crossing a candle boundary retains both bars. [S04, S05]
 
 ## Comparison ownership
+
+Comparison retains up to eight complete successful query results in session
+memory, keyed by configured asset order, exact resolved native sources, layout,
+period and completed UTC endpoint. Tab/settings return reuses the same result
+without replacing data; hidden chart canvases/listeners still dispose normally.
+An automatic view detects a new UTC close on return or its visible timer; pinned
+dates do not move. Refresh/Today clear the query memo. Failed or gappy overall
+results retry, while healthy authoritative closed pages remain reusable in the
+existing bounded forty-page backend cache without a minute-based expiry.
 
 `internal/rotation` is a pure one-holding strategy engine: immutable supplied
 daily observations, verified trading calendars, dated quote-to-USD factors and

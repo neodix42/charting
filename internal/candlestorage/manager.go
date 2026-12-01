@@ -50,6 +50,7 @@ type Manager struct {
 	ready         chan struct{}
 	cancelRestore context.CancelFunc
 	startupError  atomic.Value
+	fixed         bool
 }
 
 func New(profile string, onError func(string)) *Manager {
@@ -63,11 +64,28 @@ func NewDeferred(profile string, onError func(string)) *Manager {
 	return newWithOpen(profile, onError, true, candlecache.OpenContext)
 }
 
+// NewRetention retains accepted public chart data independently of the optional
+// user-selected archive. It never reads or rewrites archive preferences.
+func NewRetention(profile string, onError func(string), deferred bool) *Manager {
+	return newWithPreferences(profile, onError, deferred, candlecache.OpenContext,
+		preferences{Enabled: true, Directory: filepath.Join(profile, "chart-history")}, "", true)
+}
+
 func newWithOpen(profile string, onError func(string), deferred bool, open func(context.Context, string) (*candlecache.Store, error)) *Manager {
+	return newWithPreferences(profile, onError, deferred, open, preferences{Directory: filepath.Join(profile, "candles")}, filepath.Join(profile, "candle-storage.json"), false)
+}
+
+func newWithPreferences(profile string, onError func(string), deferred bool, open func(context.Context, string) (*candlecache.Store, error), initial preferences, path string, fixed bool) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{jobs: make(chan operation, 128), done: make(chan struct{}), ready: make(chan struct{}), cancelRestore: cancel, path: filepath.Join(profile, "candle-storage.json"), prefs: preferences{Directory: filepath.Join(profile, "candles")}, onError: onError}
+	m := &Manager{jobs: make(chan operation, 128), done: make(chan struct{}), ready: make(chan struct{}), cancelRestore: cancel, path: path, prefs: initial, onError: onError, fixed: fixed}
 	m.startupError.Store("")
-	data, err := os.ReadFile(m.path)
+	var data []byte
+	var err error
+	if !fixed {
+		data, err = os.ReadFile(m.path)
+	} else {
+		err = os.ErrNotExist
+	}
 	if err == nil {
 		decoder := json.NewDecoder(bytes.NewReader(data))
 		decoder.DisallowUnknownFields()
@@ -129,6 +147,23 @@ func newWithOpen(profile string, onError func(string), deferred bool, open func(
 // Ready closes after configured startup validation succeeds, fails or cancels.
 func (m *Manager) Ready() <-chan struct{} { return m.ready }
 
+// WaitReady distinguishes an unfinished integrity check from a genuine empty
+// cache. Application restoration can wait without holding up cancellation.
+func (m *Manager) WaitReady(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-m.ready:
+		return ctx.Err()
+	}
+}
+
 // StartupState is a memory-only snapshot for frequent application progress
 // polling. It never waits behind cache work or measures the directory.
 func (m *Manager) StartupState() (pending bool, errorText string) {
@@ -182,6 +217,9 @@ func (m *Manager) Info() (Info, error) {
 // Configure opens the destination and durably commits preferences before closing
 // the previous cache. Existing data is never migrated or deleted implicitly.
 func (m *Manager) Configure(enabled bool, directory string) (Info, error) {
+	if m.fixed {
+		return Info{}, errors.New("Automatic chart history is managed independently of archive settings")
+	}
 	directory, err := candlecache.NormalizeDirectory(directory)
 	if err != nil {
 		return Info{}, err

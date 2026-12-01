@@ -278,7 +278,7 @@ func TestHistoryCacheManagerRestartAccountIsolationAndProvisionalWrites(t *testi
 	restored := newManager(profile, bridgeRuntime{}, nil)
 	defer restored.Close()
 	actual, err := restored.CachedCandles(key, 0, 0, 10)
-	if err != nil || len(actual) != 1 || actual[0].SourceRevision != 0 {
+	if err != nil || len(actual) != 2 || actual[0].SourceRevision != 0 || actual[1].Closed || actual[1].Quality != "provisional" {
 		t.Fatal(actual, err)
 	}
 	for _, settings := range []Settings{{Username: testUsername, Password: testPassword, Environment: "live"}, {Username: "another-user", Password: testPassword, Environment: "demo"}} {
@@ -294,7 +294,7 @@ func TestHistoryCacheManagerRestartAccountIsolationAndProvisionalWrites(t *testi
 		t.Fatal(err)
 	}
 	actual, err = restored.CachedCandles(key, 0, 0, 10)
-	if err != nil || len(actual) != 1 {
+	if err != nil || len(actual) != 2 || actual[1].Closed {
 		t.Fatal("switching back lost private history", actual, err)
 	}
 }

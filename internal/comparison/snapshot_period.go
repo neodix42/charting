@@ -246,7 +246,7 @@ func (m *Manager) snapshotHistory(ctx context.Context, id string, asset Asset, f
 		m.mu.Lock()
 		var cached []domain.Candle
 		for candidate, p := range m.pages {
-			if candidate.Feed == key.Feed && candidate.From <= start && candidate.To >= end && m.opts.Now().Sub(p.At) < time.Minute {
+			if candidate.Feed == key.Feed && candidate.From <= start && candidate.To >= end {
 				for _, bar := range p.Bars {
 					if bar.Time >= start && bar.Time < end {
 						cached = append(cached, bar)

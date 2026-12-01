@@ -1,4 +1,4 @@
-// Package candlecache stores optional, provider-separated downloaded candle data.
+// Package candlecache stores provider-separated downloaded candle data.
 // It has no dependency on the desktop toolkit or network adapters. Callers must
 // pass only genuine provider data after applying their live-update ordering rules.
 package candlecache
@@ -308,8 +308,9 @@ func checksum(key domain.FeedKey, timestamp int64, values []string, closed int, 
 }
 
 // Upsert atomically writes one bounded batch. Repeated timestamps replace the
-// prior accepted snapshot, including authoritative REST corrections with a zero
-// source revision. Ordering stale live events remains the market service's job.
+// prior accepted snapshot, including authoritative closed REST corrections with
+// a zero source revision. A delayed developing snapshot cannot reopen committed
+// closed history. Other stale-event ordering remains the market service's job.
 func (s *Store) Upsert(key domain.FeedKey, bars []domain.Candle) error {
 	if err := key.Validate(); err != nil {
 		return err
@@ -340,7 +341,8 @@ func (s *Store) Upsert(key domain.FeedKey, bars []domain.Candle) error {
  ON CONFLICT(exchange,market,instrument,timeframe,time) DO UPDATE SET
  open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,
  volume=excluded.volume,closed=excluded.closed,quality=excluded.quality,
- source_revision=excluded.source_revision,checksum=excluded.checksum`)
+ source_revision=excluded.source_revision,checksum=excluded.checksum
+ WHERE candles.closed=0 OR excluded.closed=1`)
 	if err != nil {
 		return err
 	}

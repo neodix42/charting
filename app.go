@@ -36,6 +36,7 @@ type App struct {
 	store            *storage.Store
 	market           *market.Service
 	candles          *candlestorage.Manager
+	retainedCandles  *candlestorage.Manager
 	screener         *screener.Manager
 	predictions      *predictions.Manager
 	comparison       *comparison.Manager
@@ -133,10 +134,19 @@ func (a *App) initializeServices(ctx context.Context) error {
 			runtime.EventsEmit(ctx, "candle-storage-error", message)
 		}
 	})
+	retained := candlestorage.NewRetention(profile, func(message string) {
+		a.mu.Lock()
+		ctx := a.ctx
+		a.mu.Unlock()
+		if ctx != nil && ctx.Err() == nil {
+			runtime.EventsEmit(ctx, "candle-storage-error", message)
+		}
+	}, false)
 	a.mu.Lock()
 	a.candles = candles
+	a.retainedCandles = retained
 	a.mu.Unlock()
-	feeds := market.New(market.Options{Cache: chartCandleCache{manager: candles, forex: forex, screener: scanner}, Factory: func(provider string) (exchange.Adapter, error) {
+	feeds := market.New(market.Options{Cache: chartCandleCache{manager: candles, retained: retained, ctx: ctx, forex: forex, screener: scanner}, Factory: func(provider string) (exchange.Adapter, error) {
 		if provider == "dukascopy" {
 			return synthetic.New(forex, scanner.SyntheticHistory), nil
 		}

@@ -140,7 +140,7 @@ func (a *App) GetStartupStatus() StartupStatus {
 		b.mu.Unlock()
 	}
 	a.mu.Lock()
-	services, candles := a.services, a.candles
+	services, candles, retained := a.services, a.candles, a.retainedCandles
 	a.mu.Unlock()
 	status.Ready = status.WorkspaceReady
 	if services != nil {
@@ -176,6 +176,18 @@ func (a *App) GetStartupStatus() StartupStatus {
 		}
 		status.Tasks = append(status.Tasks, StartupTask{ID: "candles", Message: "Checking saved candle cache…", State: state, Error: errorText})
 	}
+	if retained != nil {
+		pending, errorText := retained.StartupState()
+		state := "ready"
+		if pending {
+			state = "loading"
+			status.Ready = false
+		}
+		if errorText != "" {
+			state = "error"
+		}
+		status.Tasks = append(status.Tasks, StartupTask{ID: "chart-history", Message: "Restoring saved chart candles…", State: state, Error: errorText})
+	}
 	return status
 }
 
@@ -198,8 +210,16 @@ func (a *App) initializeChartServices(ctx context.Context) error {
 			runtime.EventsEmit(appCtx, "candle-storage-error", message)
 		}
 	})
+	retained := candlestorage.NewRetention(profile, func(message string) {
+		a.mu.Lock()
+		appCtx := a.ctx
+		a.mu.Unlock()
+		if appCtx != nil && appCtx.Err() == nil {
+			runtime.EventsEmit(appCtx, "candle-storage-error", message)
+		}
+	}, true)
 	services := newServiceStartup()
-	feeds := market.New(market.Options{Cache: chartCandleCache{manager: candles, forex: forex, loadScreener: func() (*screener.Manager, error) {
+	feeds := market.New(market.Options{Cache: chartCandleCache{manager: candles, retained: retained, ctx: ctx, forex: forex, loadScreener: func() (*screener.Manager, error) {
 		if err := a.awaitService("screener"); err != nil {
 			return nil, err
 		}
@@ -229,7 +249,7 @@ func (a *App) initializeChartServices(ctx context.Context) error {
 		}
 	}})
 	a.mu.Lock()
-	a.candles, a.market, a.services = candles, feeds, services
+	a.candles, a.retainedCandles, a.market, a.services = candles, retained, feeds, services
 	a.mu.Unlock()
 	services.run("screener", "Restoring historical data tools…", func() error {
 		if err := ctx.Err(); err != nil {

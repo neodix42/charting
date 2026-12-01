@@ -250,7 +250,21 @@ func (s *Service) restoreLocked(f *feed, from, to int64) {
 }
 func (s *Service) run(ctx context.Context, f *feed, a exchange.Adapter) {
 	defer s.wg.Done()
-	err := a.Stream(ctx, f.key, func(bars []domain.Candle, h domain.Health) { s.update(ctx, f, bars, h) })
+	emit := func(bars []domain.Candle, h domain.Health) { s.update(ctx, f, bars, h) }
+	var err error
+	if adapter, ok := a.(interface {
+		StreamWithSnapshot(context.Context, domain.FeedKey, []domain.Candle, func([]domain.Candle, domain.Health)) error
+	}); ok {
+		// The provider gets an immutable accepted snapshot, not the mutable
+		// feed map or another chart's ownership. It still establishes its
+		// subscription before repairing missing/current history.
+		s.mu.Lock()
+		seed := sorted(f.bars)
+		s.mu.Unlock()
+		err = adapter.StreamWithSnapshot(ctx, f.key, seed, emit)
+	} else {
+		err = a.Stream(ctx, f.key, emit)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || ctx.Err() != nil || f.ctx != ctx {
@@ -341,7 +355,11 @@ func (s *Service) update(ctx context.Context, f *feed, bars []domain.Candle, h d
 		if ok && c.SourceRevision > 0 && old.SourceRevision > c.SourceRevision && (c.Quality != "authoritative" || f.key.Exchange == "dukascopy") {
 			continue
 		}
-		if ok && old.Closed && !c.Closed && c.Quality != "authoritative" {
+		// A delayed initial/reconnect snapshot may be labelled authoritative
+		// while it still describes an unfinished bucket. It cannot reopen a
+		// candle already accepted as closed, including one restored from disk.
+		// Genuine closed REST corrections remain eligible below.
+		if ok && old.Closed && !c.Closed {
 			continue
 		}
 		if ok && old == c {
@@ -585,6 +603,10 @@ func (s *Service) acceptHistoryEpoch(id string, key domain.FeedKey, from, to, re
 	if f := s.feeds[key]; f != nil {
 		updates := []domain.Candle{}
 		for t, c := range result {
+			if old, exists := f.bars[t]; exists && old.Closed && !c.Closed {
+				result[t] = old
+				continue
+			}
 			if f.changed[t] > revision || (!persist && f.changed[t] > 0) {
 				result[t] = f.bars[t]
 				continue

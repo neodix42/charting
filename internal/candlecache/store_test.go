@@ -95,6 +95,37 @@ func TestRestartPreservesExactCandlesAndCorrection(t *testing.T) {
 	}
 }
 
+func TestClosedSnapshotsCannotBeReopenedByLaterWrites(t *testing.T) {
+	directory := t.TempDir()
+	store := openTest(t, directory)
+	closed := testCandle(0)
+	if err := store.Upsert(testKey(), []domain.Candle{closed}); err != nil {
+		t.Fatal(err)
+	}
+	for _, quality := range []string{"provisional", "live", "authoritative"} {
+		open := closed
+		open.Closed, open.Quality, open.Close, open.SourceRevision = false, quality, open.Low, closed.SourceRevision+100
+		if err := store.Upsert(testKey(), []domain.Candle{open}); err != nil {
+			t.Fatal(err)
+		}
+		if got := readTest(t, store, testKey(), 0, 0, 1); !reflect.DeepEqual(got, []domain.Candle{closed}) {
+			t.Fatalf("%s reopened a committed closed candle: %+v", quality, got)
+		}
+	}
+	correction := closed
+	correction.Quality, correction.SourceRevision, correction.Close = "authoritative", 0, closed.Low
+	if err := store.Upsert(testKey(), []domain.Candle{correction}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store = openTest(t, directory)
+	if got := readTest(t, store, testKey(), 0, 0, 1); !reflect.DeepEqual(got, []domain.Candle{correction}) {
+		t.Fatalf("closed correction was not retained: %+v", got)
+	}
+}
+
 func TestRangeBoundsAndProviderIsolation(t *testing.T) {
 	s := openTest(t, t.TempDir())
 	key := testKey()

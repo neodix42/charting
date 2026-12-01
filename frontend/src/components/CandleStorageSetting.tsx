@@ -54,8 +54,8 @@ export function CandleStorageSetting({api}:{api:Backend}){
   finally{if(alive.current&&session===lifetime.current){chooseBusy.current=false;setChoosing(false);}}
  };
  return <form className="settings-section candle-storage-setting" aria-label="Local candle storage" onSubmit={event=>{event.preventDefault();void apply();}}>
-  <label className="candle-storage-toggle"><input type="checkbox" checked={enabled} disabled={busy||!info} onChange={event=>{setEnabled(event.target.checked);setApplyError('');}}/><strong>Store candle data locally</strong></label>
-  <p>Candle storage stays on this computer. Workspace imports and exports do not include these settings.</p>
+  <label className="candle-storage-toggle"><input type="checkbox" checked={enabled} disabled={busy||!info} onChange={event=>{setEnabled(event.target.checked);setApplyError('');}}/><strong>Keep an additional candle archive</strong></label>
+  <p>Downloaded chart candles are always retained on this computer for restart. This setting keeps an additional copy in a folder you choose. Workspace imports and exports do not include these settings.</p>
   {loading&&<p role="status">Loading candle storage settings…</p>}
   {info?.pending&&<p role="status">Checking saved candle cache… Charts can connect while validation runs.</p>}
   {info&&<small className="muted" role="status" aria-label="Applied candle storage settings">Applied: {info.enabled?'Enabled':'Disabled'}{dirty?' · Unapplied changes':''}</small>}

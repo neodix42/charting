@@ -351,7 +351,7 @@ func TestClosedCompletePagesReuseAndIncompletePagesRetry(t *testing.T) {
 	}
 }
 
-func TestExpiredCacheRefreshesAndUTCDateChangeUsesNewCommonWindow(t *testing.T) {
+func TestCompletedCacheSurvivesMinuteExpiryAndUTCDateChangeUsesNewCommonWindow(t *testing.T) {
 	f := source()
 	var clock atomic.Int64
 	clock.Store(time.Date(2026, 11, 25, 23, 59, 0, 0, time.UTC).Unix())
@@ -377,8 +377,8 @@ func TestExpiredCacheRefreshesAndUTCDateChangeUsesNewCommonWindow(t *testing.T) 
 	if _, err = m.DailyChanges(context.Background(), "reused-after-refresh", view); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.historyCalls) != 3 {
-		t.Fatalf("expired refresh was not reused: %d", len(f.historyCalls))
+	if len(f.historyCalls) != 2 {
+		t.Fatalf("completed daily history expired within the same UTC day: %d", len(f.historyCalls))
 	}
 }
 

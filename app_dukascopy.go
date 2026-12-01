@@ -84,11 +84,13 @@ func (a *App) GetDucascopyLoginChallenge() (jforex.LoginChallenge, error) {
 
 func (a *App) CancelDucascopyConnectionTest() jforex.Info { return a.jforex.CancelConnectionTest() }
 
-// Public-provider candles keep their existing SQLite cache. JForex uses its
-// private chart and SDK caches, scoped to the configured server/account, so
-// demo/live sessions cannot reuse one another's chart snapshots.
+// Public-provider candles always retain restart history and may also use a
+// separate optional archive. JForex uses private chart/SDK caches scoped to the
+// configured server/account, so demo/live snapshots never mix.
 type chartCandleCache struct {
 	manager      *candlestorage.Manager
+	retained     *candlestorage.Manager
+	ctx          context.Context
 	forex        *jforex.Manager
 	screener     *screener.Manager
 	loadScreener func() (*screener.Manager, error)
@@ -122,25 +124,56 @@ func (cache chartCandleCache) Range(key domain.FeedKey, from, to int64, limit in
 		}
 	}
 	var cached []domain.Candle
-	if cache.manager != nil {
+	ctx := cache.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	// Validation must finish before the first chart snapshot. Treating a pending
+	// database as an empty cache starts provider downloads ahead of restoration.
+	if cache.retained != nil {
+		if err := cache.retained.WaitReady(ctx); err != nil {
+			return nil, err
+		}
+		if _, message := cache.retained.StartupState(); message != "" {
+			return nil, errors.New(message)
+		}
 		var err error
-		cached, err = cache.manager.Range(key, from, to, limit)
+		cached, err = cache.retained.Range(key, from, to, limit)
 		if err != nil {
 			return nil, err
 		}
 	}
+	if cache.manager != nil {
+		if err := cache.manager.WaitReady(ctx); err != nil {
+			return nil, err
+		}
+		var err error
+		var archive []domain.Candle
+		archive, err = cache.manager.Range(key, from, to, limit)
+		if err != nil {
+			return nil, err
+		}
+		// Automatic history holds the latest accepted updates; an optional
+		// archive may contribute older rows without replacing newer snapshots.
+		cached = mergeChartCandles(archive, cached, limit)
+	}
 	if len(retained) == 0 {
 		return cached, nil
 	}
+	return mergeChartCandles(retained, cached, limit), nil
+}
+
+func mergeChartCandles(older, newer []domain.Candle, limit int) []domain.Candle {
 	byTime := map[int64]domain.Candle{}
-	for _, bar := range retained {
+	for _, bar := range older {
 		byTime[bar.Time] = bar
 	}
-	for _, bar := range cached {
+	for _, bar := range newer {
 		old, ok := byTime[bar.Time]
-		if !ok || old.Quality != "authoritative" || bar.Quality == "authoritative" {
-			byTime[bar.Time] = bar
+		if ok && (old.Closed && !bar.Closed || old.Closed && bar.Closed && old.Quality == "authoritative" && bar.Quality != "authoritative" && bar.Quality != "live") {
+			continue
 		}
+		byTime[bar.Time] = bar
 	}
 	merged := make([]domain.Candle, 0, len(byTime))
 	for _, bar := range byTime {
@@ -150,7 +183,7 @@ func (cache chartCandleCache) Range(key domain.FeedKey, from, to int64, limit in
 	if limit > 0 && len(merged) > limit {
 		merged = merged[len(merged)-limit:]
 	}
-	return merged, nil
+	return merged
 }
 
 func (cache chartCandleCache) Put(key domain.FeedKey, bars []domain.Candle) {
@@ -173,5 +206,8 @@ func (cache chartCandleCache) Put(key domain.FeedKey, bars []domain.Candle) {
 	}
 	if cache.manager != nil {
 		cache.manager.Put(key, bars)
+	}
+	if cache.retained != nil {
+		cache.retained.Put(key, bars)
 	}
 }

@@ -9,7 +9,7 @@ test('settings pages separate appearance, local storage, Screener, export and de
  await page.goto('/');await page.getByRole('button',{name:'Open settings',exact:true}).click();const dialog=settings(page);
  await expect(dialog.getByRole('tab',{selected:true})).toHaveText('Appearance');await expect(dialog.getByLabel('Font size',{exact:true})).toHaveValue('15');
  await expect(dialog.getByRole('form',{name:'Local candle storage',exact:true})).toHaveCount(0);await expect(dialog.getByRole('button',{name:'Export JSON…',exact:true})).toHaveCount(0);
- await dialog.getByRole('tab',{name:'Storage',exact:true}).click();await expect(dialog.getByRole('checkbox',{name:'Store candle data locally',exact:true})).toBeEnabled();await expect(dialog.getByLabel('Theme',{exact:true})).toHaveCount(0);
+ await dialog.getByRole('tab',{name:'Storage',exact:true}).click();await expect(dialog.getByRole('checkbox',{name:'Keep an additional candle archive',exact:true})).toBeEnabled();await expect(dialog.getByLabel('Theme',{exact:true})).toHaveCount(0);
  await dialog.getByRole('tab',{name:'Screener',exact:true}).click();await expect(dialog.getByRole('form',{name:'Screener data storage',exact:true})).toBeVisible();
  await dialog.getByRole('tab',{name:'Export',exact:true}).click();await expect(dialog.getByRole('button',{name:'Export JSON…',exact:true})).toBeVisible();await expect(dialog.getByRole('button',{name:'Import JSON…',exact:true})).toBeVisible();
  await dialog.getByRole('tab',{name:'Debug',exact:true}).click();await dialog.getByRole('button',{name:'Refresh diagnostics',exact:true}).click();await expect(dialog.locator('.diagnostics')).toContainText('frontend');
