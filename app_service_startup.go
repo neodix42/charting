@@ -259,6 +259,7 @@ func (a *App) initializeChartServices(ctx context.Context) error {
 		a.mu.Lock()
 		a.screener = scanner
 		a.mu.Unlock()
+		scanner.StartOvernight(ctx)
 		return ctx.Err()
 	})
 	services.run("predictions", "Restoring saved forecasts…", func() error {

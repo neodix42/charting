@@ -70,7 +70,8 @@ export interface ScreenerCatalog {version:string;groups:Array<{name:string;instr
 export interface ScreenerDownloadRequest {syntheticSource?:SyntheticSource;dataSource?:ScreenerDownloadDataSource;sourceSelections?:ScreenerSourceSelection[];symbols:string[];timeframe:string;from:string;to:string;concurrency:number}
 export interface ScreenerView extends ScreenerDownloadRequest {collapsedCategories:string[];hyperliquidSymbols?:string[];hyperliquidSelectionInitialized?:boolean}
 export interface ScreenerJob {syntheticSource?:SyntheticSource;dataSource?:ScreenerDataSource;nativeId?:string;market?:string;id:string;symbol:string;timeframe:string;from:string;to:string;status:'queued'|'running'|'completed'|'failed'|'cancelled';progress:number;message:string;outputPath?:string}
-export interface ScreenerInfo {directory:string;runtimeAvailable:boolean;runtimeError?:string;error?:string;concurrency:number;maxConcurrency:number;active:boolean;downloadsPaused?:boolean;jobs:ScreenerJob[];downloadedSymbols?:string[];sourceOrder?:ScreenerDataSource[];activeDataSource?:ScreenerDataSource}
+export interface ScreenerOvernightInfo {enabled:boolean;timeZone:string;status:string;message:string;nextRun?:number;lastStarted?:number;lastCompleted?:number;cutoff?:string;total:number;completed:number;failed:number}
+export interface ScreenerInfo {directory:string;runtimeAvailable:boolean;runtimeError?:string;error?:string;concurrency:number;maxConcurrency:number;active:boolean;downloadsPaused?:boolean;jobs:ScreenerJob[];downloadedSymbols?:string[];sourceOrder?:ScreenerDataSource[];activeDataSource?:ScreenerDataSource;overnight?:ScreenerOvernightInfo}
 export interface IndicatorParameter {key:string;label:string;default:number;min:number;max:number;step:number}
 export interface ScreenerIndicator {id:string;name:string;category:string;input:'price'|'low'|'high'|'open'|'close'|'hl'|'hlc'|'hlcv'|'ohlcv'|'timestamp';parameters:IndicatorParameter[];note?:string;intradayOnly?:boolean}
 export interface ScreenerIndicators {version:string;indicators:ScreenerIndicator[]}
@@ -95,6 +96,7 @@ export interface Backend extends TradeHistoryBackend,TradingBackend,ScreenerAnal
  GetDucascopy():Promise<DucascopyInfo>;ConfigureDucascopy(settings:DucascopySettings):Promise<DucascopyInfo>;TestDucascopyConnection():Promise<DucascopyInfo>;GetDucascopyLoginChallenge():Promise<{imageDataUrl:string}>;TestDucascopyConnectionWithPIN(pin:string):Promise<DucascopyInfo>;CancelDucascopyConnectionTest():Promise<DucascopyInfo>;
  GetScreenerCatalog():Promise<ScreenerCatalog>;GetScreenerCatalogForSource(source:ScreenerDataSource):Promise<ScreenerCatalog>;GetScreener():Promise<ScreenerInfo>;ConfigureScreenerDirectory(directory:string):Promise<ScreenerInfo>;ChooseScreenerDirectory():Promise<string>;
  ConfigureScreenerConcurrency(concurrency:number):Promise<ScreenerInfo>;
+ ConfigureScreenerOvernightDownloads(enabled:boolean):Promise<ScreenerInfo>;
  StartScreenerDownload(request:ScreenerDownloadRequest):Promise<ScreenerInfo>;CancelScreenerDownload():Promise<ScreenerInfo>;
  ResumeScreenerDownload():Promise<ScreenerInfo>;GetScreenerView():Promise<ScreenerView>;SaveScreenerView(view:ScreenerView):Promise<ScreenerView>;
  GetScreenerIndicators():Promise<ScreenerIndicators>;GetScreenerFiles(offset:number,limit:number):Promise<ScreenerFilePage>;GetScreenerFilesForPeriod(offset:number,limit:number,period:string):Promise<ScreenerFilePage>;GetScreenerFilesForSource(offset:number,limit:number,period:string,source:ScreenerEnrichmentDataSource):Promise<ScreenerFilePage>;

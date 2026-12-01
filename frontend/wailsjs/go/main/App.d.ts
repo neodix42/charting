@@ -60,6 +60,8 @@ export function ConfigureScreenerDirectory(arg1:string):Promise<screener.Info>;
 
 export function ConfigureScreenerLiveAlerts(arg1:screener.LiveAlertsConfig):Promise<screener.LiveAlertsInfo>;
 
+export function ConfigureScreenerOvernightDownloads(arg1:boolean):Promise<screener.Info>;
+
 export function ConfigureTelegramBot(arg1:string):Promise<telegram.Settings>;
 
 export function ConfigureTelegramBotSettings(arg1:string,arg2:string):Promise<telegram.Settings>;

@@ -5,6 +5,7 @@ import {initialScreenerView,normalizeScreenerView,ScreenerViewWriter,syntheticSo
 import {ScreenerEnrichment} from './ScreenerEnrichment';
 import {ScreenerAnalysis,type ScreenerAnalysisHandle} from './ScreenerAnalysis';
 import {ScreenerLiveAlerts,type ScreenerLiveAlertsHandle} from './ScreenerLiveAlerts';
+import {ScreenerOvernight} from './ScreenerOvernight';
 import type {SavedConditionRename} from '../workspace/screenerAnalysis';
 import './ScreenerDownloads.css';
 import {calculatedLabel,isCalculatedSymbol,isSyntheticDownloadInstrument,isSyntheticSymbol,SYNTHETIC_CATEGORY,supportedDownloadPeriods} from '../workspace/syntheticInstruments';
@@ -55,9 +56,9 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
   catch(error){if(request===sectionNavigation.current&&alive.current)setSectionError(`Could not save before leaving Analysis: ${errorText(error)}`);}
  };
  const [downloadFilter,setDownloadFilter]=useState<DownloadFilter>('all'),[downloadPage,setDownloadPage]=useState(0);
- const alive=useRef(false),lifetime=useRef(0),epoch=useRef(0),actionBusy=useRef(false);
+ const alive=useRef(false),lifetime=useRef(0),epoch=useRef(0),actionBusy=useRef(false),overnightWrite=useRef<Promise<void>|null>(null);
  if(!writer.current)writer.current=new ScreenerViewWriter(value=>api.SaveScreenerView(value),error=>{if(alive.current)setViewError(errorText(error));});
- useImperativeHandle(ref,()=>({flush:async()=>{await writer.current!.flush();await analysis.current?.flush();await liveAlerts.current?.flush();}}),[]);
+ useImperativeHandle(ref,()=>({flush:async()=>{await overnightWrite.current;await writer.current!.flush();await analysis.current?.flush();await liveAlerts.current?.flush();}}),[]);
  useEffect(()=>{alive.current=true;lifetime.current++;return ()=>{alive.current=false;lifetime.current++;};},[]);
  useEffect(()=>{if(!visible||viewReady)return;let active=true;void Promise.resolve().then(()=>api.GetScreenerView()).then(value=>{if(active){const next=normalizeScreenerView({...value,to:initialScreenerView().to});draft.current=next;setView(next);setViewReady(true);setViewError('');}}).catch(error=>{if(active)setViewError(errorText(error));});return ()=>{active=false;};},[api,visible,viewReady,viewReload]);
  const changeView=(patch:Partial<ScreenerView>)=>{const next={...draft.current,...patch};draft.current=next;setView(next);setViewError('');writer.current!.edit(next);};
@@ -111,12 +112,18 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
   changeView({...!isHyperliquid?{symbols:[...saved.dukascopy]}:{},...isHyperliquid||isAll?{hyperliquidSymbols:[...saved.hyperliquid],hyperliquidSelectionInitialized:true}:{}});
  };
  useEffect(()=>{if(viewReady&&(isHyperliquid||isAll)&&catalog&&!view.hyperliquidSelectionInitialized)changeView({hyperliquidSymbols:catalog.groups.filter(group=>group.dataSource==='hyperliquid').flatMap(group=>group.instruments.map(instrument=>instrument.id)),hyperliquidSelectionInitialized:true});},[viewReady,isHyperliquid,isAll,catalog,view.hyperliquidSelectionInitialized]);
- const run=async(operation:()=>Promise<ScreenerInfo>)=>{
+ const run=async(operation:()=>Promise<ScreenerInfo>,propagateError=false)=>{
   if(actionBusy.current)return;
   const session=lifetime.current;actionBusy.current=true;epoch.current++;setBusy(true);setActionError('');
   try{const value=await operation();if(alive.current&&session===lifetime.current){setInfo(value);setInfoError('');}}
-  catch(error){if(alive.current&&session===lifetime.current)setActionError(errorText(error));}
+  catch(error){if(alive.current&&session===lifetime.current)setActionError(errorText(error));if(propagateError)throw error;}
   finally{if(alive.current&&session===lifetime.current){actionBusy.current=false;setBusy(false);}}
+ };
+ const configureOvernight=(enabled:boolean)=>{
+  if(actionBusy.current)return;
+  const operation=run(()=>api.ConfigureScreenerOvernightDownloads(enabled),true);
+  overnightWrite.current=operation;
+  void operation.finally(()=>{if(overnightWrite.current===operation)overnightWrite.current=null;}).catch(()=>{});
  };
  const search=query.trim().toLowerCase();
  const invalidDates=!from||!to||from>=to;
@@ -127,6 +134,7 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
   <div id="screener-enrichment" role="tabpanel" aria-labelledby="screener-enrichment-tab" hidden={tab!=='enrichment'}><ScreenerEnrichment api={api} visible={visible&&tab==='enrichment'} timeframes={['tick','s1','m1','m5','m15','m30','h1','h4','d1','w1','mn1']}/></div>
   <div id="screener-live-alerts" role="tabpanel" aria-labelledby="screener-live-alerts-tab" hidden={tab!=='live-alerts'}><ScreenerLiveAlerts ref={liveAlerts} api={api} visible={visible&&tab==='live-alerts'} renamedCondition={renamedCondition}/></div>
   <div id="screener-downloader" role="tabpanel" aria-labelledby="screener-downloader-tab" hidden={tab!=='downloader'}>
+   {info?.overnight&&<ScreenerOvernight info={info.overnight} busy={busy} onToggle={configureOvernight}/>}
    {(catalogError||infoError||actionError||viewError||info?.error||info&&!info.runtimeAvailable&&requiresDukascopy)&&<div className="screener-error" role="alert">{actionError||catalogError||infoError||viewError||info?.error||(requiresDukascopy?info?.runtimeError:'')||'The Dukascopy downloader runtime is unavailable.'}{viewError&&<button type="button" onClick={()=>{if(viewReady)void writer.current!.flush().then(()=>setViewError('')).catch(error=>setViewError(errorText(error)));else setViewReload(value=>value+1);}}>Retry saving Screener choices</button>}{(catalogError||infoError||(!info?.runtimeAvailable&&requiresDukascopy))&&<button type="button" onClick={()=>setRetry(value=>value+1)}>Retry downloader</button>}</div>}
    <form className="screener-download-controls" aria-label="Download historical data" onSubmit={event=>{event.preventDefault();if(viewReady&&selected.size&&periodChoices.includes(timeframe)&&!invalidDates&&!working&&(!requiresDukascopy||info?.runtimeAvailable)&&!busy)void run(async()=>{await writer.current!.flush();const settings=await api.GetScreener();return api.StartScreenerDownload({...isAll?{dataSource:'all' as const,sourceSelections:selectedBySource.filter(selection=>selection.symbols.length),symbols:[]}:isHyperliquid?{dataSource:'hyperliquid' as const,symbols:selectedBySource[1].symbols}:{symbols:selectedBySource[0].symbols},...(hasSyntheticSelection?{syntheticSource:view.syntheticSource??'h1-close'}:{}),timeframe,from,to,concurrency:settings.concurrency});});}}>
     <label>Data source<select aria-label="Download data source" value={dataSource} disabled={!viewReady||working||busy} onChange={event=>{const next=event.target.value as ScreenerDownloadDataSource;setCatalog(null);setQuery('');changeView({dataSource:next,...((next==='hyperliquid'||next==='all')&&!['h1','d1','w1'].includes(timeframe)?{timeframe:'d1'}:{})});}}><option value="dukascopy">Dukascopy</option><option value="hyperliquid">Hyperliquid</option><option value="all">All data sources</option></select></label>
@@ -135,7 +143,7 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
     <label>From (UTC)<input type="date" aria-label="Download from date" value={from} max={to||undefined} required disabled={!viewReady||working||busy} onChange={event=>changeView({from:event.target.value})}/></label>
     <label>To (UTC, exclusive)<input type="date" aria-label="Download to date" value={to} min={from||undefined} required disabled={!viewReady||working||busy} onChange={event=>changeView({to:event.target.value})}/></label>
     <button type="submit" className="primary" disabled={!viewReady||!selected.size||!periodChoices.includes(timeframe)||invalidDates||working||busy||(requiresDukascopy&&!info?.runtimeAvailable)||!catalog}>{busy&&!working?'Starting…':`Download ${selected.size||''} ${selected.size===1?'symbol':'symbols'}`}</button>
-    {working&&<button type="button" className="danger" disabled={busy} onClick={()=>void run(()=>api.CancelScreenerDownload())}>Cancel downloads</button>}
+    {(working||info?.jobs.some(job=>job.status==='failed'))&&<button type="button" className="danger" disabled={busy} onClick={()=>void run(()=>api.CancelScreenerDownload())}>Cancel downloads</button>}
     {!info?.active&&(!info?.jobs.some(job=>(job.dataSource??'dukascopy')==='dukascopy'&&(job.status==='failed'||job.status==='queued'))||info?.runtimeAvailable)&&info?.jobs.some(job=>job.status==='failed'||job.status==='queued')&&<button type="button" disabled={busy} onClick={()=>void run(()=>api.ResumeScreenerDownload())}>Resume downloads</button>}
     {isAll&&<small className="screener-download-note" aria-label="Selected data sources">{selectedBySource.map(selection=>`${sourceLabel(selection.dataSource)}: ${selection.symbols.length} selected`).join(' · ')}. Selected Dukascopy symbols download first, then Hyperliquid. Sources with no selected symbols are skipped.</small>}
     <small className="screener-download-directory">CSV destination: <span>{info?.directory||'Loading…'}</span><span>Change the folder in Settings.</span></small>

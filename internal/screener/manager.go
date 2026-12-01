@@ -60,18 +60,19 @@ type Job struct {
 	AsOf            int64   `json:"asOf,omitempty"`
 }
 type Info struct {
-	Directory         string   `json:"directory"`
-	RuntimeAvailable  bool     `json:"runtimeAvailable"`
-	RuntimeError      string   `json:"runtimeError,omitempty"`
-	Error             string   `json:"error,omitempty"`
-	Jobs              []Job    `json:"jobs"`
-	DownloadedSymbols []string `json:"downloadedSymbols"`
-	Concurrency       int      `json:"concurrency"`
-	MaxConcurrency    int      `json:"maxConcurrency"`
-	Active            bool     `json:"active"`
-	DownloadsPaused   bool     `json:"downloadsPaused,omitempty"`
-	SourceOrder       []string `json:"sourceOrder,omitempty"`
-	ActiveDataSource  string   `json:"activeDataSource,omitempty"`
+	Overnight         *OvernightInfo `json:"overnight"`
+	Directory         string         `json:"directory"`
+	RuntimeAvailable  bool           `json:"runtimeAvailable"`
+	RuntimeError      string         `json:"runtimeError,omitempty"`
+	Error             string         `json:"error,omitempty"`
+	Jobs              []Job          `json:"jobs"`
+	DownloadedSymbols []string       `json:"downloadedSymbols"`
+	Concurrency       int            `json:"concurrency"`
+	MaxConcurrency    int            `json:"maxConcurrency"`
+	Active            bool           `json:"active"`
+	DownloadsPaused   bool           `json:"downloadsPaused,omitempty"`
+	SourceOrder       []string       `json:"sourceOrder,omitempty"`
+	ActiveDataSource  string         `json:"activeDataSource,omitempty"`
 }
 
 // Manager uses bounded parallel workers and preserves selection order. Each
@@ -79,44 +80,52 @@ type Info struct {
 // The supported WAF session cache is shared by the batch and retained in the local profile.
 // Preferences belong to the local profile, never imported workspaces.
 type Manager struct {
-	mu                         sync.Mutex
-	hyperliquidMu              sync.Mutex
-	hyperliquidAdapter         exchange.Adapter
-	hyperliquidCatalog         Catalog
-	hyperliquidCatalogAt       time.Time
-	wg                         sync.WaitGroup
-	profile, directory         string
-	runtime                    workerRuntime
-	dukascopyHistory           DukascopyHistoryProvider
-	runtimeError, lastError    string
-	jobs                       []Job
-	sourceOrder                []string
-	activeDataSource           string
-	active, closed             bool
-	downloadsPaused            bool
-	cancel                     context.CancelFunc
-	batchDone                  chan struct{}
-	concurrency                int
-	batchDirectory             string
-	publication                map[string]string
-	stateError, viewError      string
-	settingsError              string
-	invalidDownloads           bool
-	view                       ViewState
-	enrichmentJobs             []EnrichmentJob
-	enrichmentRequest          EnrichmentRequest
-	enrichmentActive           bool
-	enrichmentActiveDataSource string
-	enrichmentCancel           context.CancelFunc
-	enrichmentDone             chan struct{}
-	refreshJobs                []RefreshJob
-	refreshActive              bool
-	refreshAsOf                int64
-	refreshCancel              context.CancelFunc
-	refreshDone                chan struct{}
-	analysis                   *analysisState
-	liveActive                 bool
-	liveCancel                 context.CancelFunc
+	overnightEnabled                  bool
+	overnight                         *overnightState
+	overnightStatus, overnightMessage string
+	overnightNext                     int64
+	overnightPlanning                 bool
+	overnightCancel                   context.CancelFunc
+	overnightWake                     chan struct{}
+	overnightNow                      func() time.Time
+	mu                                sync.Mutex
+	hyperliquidMu                     sync.Mutex
+	hyperliquidAdapter                exchange.Adapter
+	hyperliquidCatalog                Catalog
+	hyperliquidCatalogAt              time.Time
+	wg                                sync.WaitGroup
+	profile, directory                string
+	runtime                           workerRuntime
+	dukascopyHistory                  DukascopyHistoryProvider
+	runtimeError, lastError           string
+	jobs                              []Job
+	sourceOrder                       []string
+	activeDataSource                  string
+	active, closed                    bool
+	downloadsPaused                   bool
+	cancel                            context.CancelFunc
+	batchDone                         chan struct{}
+	concurrency                       int
+	batchDirectory                    string
+	publication                       map[string]string
+	stateError, viewError             string
+	settingsError                     string
+	invalidDownloads                  bool
+	view                              ViewState
+	enrichmentJobs                    []EnrichmentJob
+	enrichmentRequest                 EnrichmentRequest
+	enrichmentActive                  bool
+	enrichmentActiveDataSource        string
+	enrichmentCancel                  context.CancelFunc
+	enrichmentDone                    chan struct{}
+	refreshJobs                       []RefreshJob
+	refreshActive                     bool
+	refreshAsOf                       int64
+	refreshCancel                     context.CancelFunc
+	refreshDone                       chan struct{}
+	analysis                          *analysisState
+	liveActive                        bool
+	liveCancel                        context.CancelFunc
 	// Saved rule/evidence writes wake the single active Live Alerts scheduler.
 	savedConditionsChanged  chan struct{}
 	savedConditionsRevision uint64
@@ -137,7 +146,7 @@ func newManagerWithDukascopyHistory(profile string, discover func() (workerRunti
 	if err == nil {
 		profile = absolute
 	}
-	m := &Manager{profile: profile, directory: filepath.Join(profile, "screener"), jobs: []Job{}, concurrency: DefaultConcurrency, savedConditionsChanged: make(chan struct{}, 1), dukascopyHistory: provider}
+	m := &Manager{overnightEnabled: true, profile: profile, directory: filepath.Join(profile, "screener"), jobs: []Job{}, concurrency: DefaultConcurrency, savedConditionsChanged: make(chan struct{}, 1), dukascopyHistory: provider}
 	if err := m.loadPreferences(); err != nil {
 		m.settingsError = "Load screener settings (original state preserved): " + err.Error()
 	}
@@ -156,6 +165,14 @@ func newManagerWithDukascopyHistory(profile string, discover func() (workerRunti
 	}
 	if !m.invalidDownloads && len(m.jobs) > 0 {
 		m.mu.Lock()
+		if run := m.ownedOvernightLocked(); run != nil {
+			if !m.overnightEnabled || m.settingsError != "" {
+				m.cancelLocked()
+				run.Status = "disabled"
+			} else if !m.pendingLocked() && (run.Status == "running" || run.Status == "paused") {
+				m.finishOvernightLocked()
+			}
+		}
 		if m.saveDownloadsLocked() {
 			for _, job := range m.jobs {
 				if job.Status == "completed" || job.Status == "cancelled" {
@@ -189,7 +206,7 @@ func (m *Manager) infoLocked() Info {
 	if err != nil {
 		fileError = err.Error()
 	}
-	return Info{Directory: m.directory, RuntimeAvailable: m.runtimeError == "", RuntimeError: m.runtimeError, Error: strings.TrimSpace(strings.Join([]string{m.lastError, m.stateError, m.viewError, m.settingsError, fileError}, " ")), Jobs: jobs, DownloadedSymbols: symbols, Concurrency: m.concurrency, MaxConcurrency: MaxConcurrency, Active: m.active || m.downloadsPaused, DownloadsPaused: m.downloadsPaused, SourceOrder: append([]string(nil), m.sourceOrder...), ActiveDataSource: m.activeDataSource}
+	return Info{Overnight: m.overnightInfoLocked(), Directory: m.directory, RuntimeAvailable: m.runtimeError == "", RuntimeError: m.runtimeError, Error: strings.TrimSpace(strings.Join([]string{m.lastError, m.stateError, m.viewError, m.settingsError, fileError}, " ")), Jobs: jobs, DownloadedSymbols: symbols, Concurrency: m.concurrency, MaxConcurrency: MaxConcurrency, Active: m.active || m.downloadsPaused, DownloadsPaused: m.downloadsPaused, SourceOrder: append([]string(nil), m.sourceOrder...), ActiveDataSource: m.activeDataSource}
 }
 func (m *Manager) Info() Info { m.mu.Lock(); defer m.mu.Unlock(); return m.infoLocked() }
 
@@ -404,8 +421,23 @@ func (m *Manager) start(request Request, dailyCompanion bool) (Info, error) {
 }
 
 func (m *Manager) commitDownloadBatch(requests []Request, assets map[string]Instrument, sourceOrder []string, dailyCompanion bool) (Info, error) {
+	return m.commitDownloadBatchOwned(requests, assets, sourceOrder, dailyCompanion, nil)
+}
+
+func (m *Manager) commitDownloadBatchOwned(requests []Request, assets map[string]Instrument, sourceOrder []string, dailyCompanion bool, overnight *overnightPlan) (Info, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if overnight != nil {
+		if !m.overnightEnabled || m.directory != overnight.directory || m.view.SyntheticSource != overnight.syntheticSource || downloadFingerprint(m.jobs) != overnight.previousFingerprint || overnight.ctx != nil && overnight.ctx.Err() != nil {
+			return m.infoLocked(), errors.New("overnight plan changed before queue commit; existing work is preserved")
+		}
+		if message := m.overnightBusyLocked(); message != "" {
+			return m.infoLocked(), errors.New(message)
+		}
+		if m.overnight != nil && m.overnight.SuppressedNight == overnight.night {
+			return m.infoLocked(), errors.New("overnight downloads were cancelled for this night")
+		}
+	}
 	if m.closed {
 		return m.infoLocked(), errors.New("screener is closed")
 	}
@@ -437,6 +469,9 @@ func (m *Manager) commitDownloadBatch(requests []Request, assets map[string]Inst
 	}
 	jobs := []Job{}
 	asOf := time.Now().UnixMilli()
+	if overnight != nil {
+		asOf = overnight.now.UnixMilli()
+	}
 	for _, request := range requests {
 		periods := []string{request.Timeframe}
 		if request.Timeframe == "w1" || (dailyCompanion && request.Timeframe == "h1") {
@@ -465,11 +500,20 @@ func (m *Manager) commitDownloadBatch(requests []Request, assets map[string]Inst
 		return m.infoLocked(), errors.New("combined download queue exceeds 40000 jobs")
 	}
 	oldJobs, oldDirectory, oldPublication, oldOrder := m.jobs, m.batchDirectory, m.publication, m.sourceOrder
+	oldOvernight := copyOvernight(m.overnight)
 	m.jobs, m.batchDirectory, m.publication = jobs, m.directory, map[string]string{}
 	m.sourceOrder = append([]string(nil), sourceOrder...)
+	if overnight != nil {
+		if err := m.claimOvernightLocked(overnight); err != nil {
+			m.jobs, m.batchDirectory, m.publication, m.sourceOrder, m.overnight = oldJobs, oldDirectory, oldPublication, oldOrder, oldOvernight
+			return m.infoLocked(), err
+		}
+	} else if m.overnight != nil {
+		m.overnight.Owner = ""
+	}
 	if !m.saveDownloadsLocked() {
 		m.jobs, m.batchDirectory, m.publication = oldJobs, oldDirectory, oldPublication
-		m.sourceOrder = oldOrder
+		m.sourceOrder, m.overnight = oldOrder, oldOvernight
 		return m.infoLocked(), errors.New(m.stateError)
 	}
 	// A replacement batch discards only this application's old failed scratch
@@ -482,12 +526,13 @@ func (m *Manager) commitDownloadBatch(requests []Request, assets map[string]Inst
 }
 
 func (m *Manager) cancelLocked() {
+	m.suppressOvernightLocked()
 	m.downloadsPaused = false
 	if m.cancel != nil {
 		m.cancel()
 	}
 	for i := range m.jobs {
-		if m.jobs[i].Status == "queued" || m.jobs[i].Status == "running" {
+		if m.jobs[i].Status == "queued" || m.jobs[i].Status == "running" || m.jobs[i].Status == "failed" {
 			m.jobs[i].Status, m.jobs[i].Message = "cancelled", "Download cancelled"
 		}
 	}
@@ -515,6 +560,9 @@ func (m *Manager) Cancel() Info {
 func (m *Manager) Close() {
 	m.mu.Lock()
 	m.closed = true
+	if m.overnightCancel != nil {
+		m.overnightCancel()
+	}
 	if m.liveCancel != nil {
 		m.liveCancel()
 	}
@@ -549,6 +597,7 @@ func (m *Manager) run(ctx context.Context, directory string, done chan struct{},
 	defer func() {
 		m.mu.Lock()
 		m.active, m.cancel, m.activeDataSource = false, nil, ""
+		m.finishOvernightLocked()
 		close(done)
 		m.mu.Unlock()
 	}()
@@ -940,8 +989,9 @@ func (m *Manager) loadPreferences() error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	var prefs struct {
-		Directory   string          `json:"directory"`
-		Concurrency json.RawMessage `json:"concurrency"`
+		Directory          string          `json:"directory"`
+		Concurrency        json.RawMessage `json:"concurrency"`
+		OvernightDownloads json.RawMessage `json:"overnightDownloads"`
 	}
 	if err = decoder.Decode(&prefs); err != nil {
 		return err
@@ -961,6 +1011,13 @@ func (m *Manager) loadPreferences() error {
 		}
 		concurrency = *saved
 	}
+	if len(prefs.OvernightDownloads) > 0 {
+		var enabled *bool
+		if err := json.Unmarshal(prefs.OvernightDownloads, &enabled); err != nil || enabled == nil {
+			return errors.New("saved overnight downloads preference must be boolean")
+		}
+		m.overnightEnabled = *enabled
+	}
 	m.directory, m.concurrency = directory, concurrency
 	return nil
 }
@@ -969,9 +1026,10 @@ func (m *Manager) savePreferences(directory string, concurrency int) error {
 		return err
 	}
 	data, err := json.Marshal(struct {
-		Directory   string `json:"directory"`
-		Concurrency int    `json:"concurrency"`
-	}{directory, concurrency})
+		Directory          string `json:"directory"`
+		Concurrency        int    `json:"concurrency"`
+		OvernightDownloads bool   `json:"overnightDownloads"`
+	}{directory, concurrency, m.overnightEnabled})
 	if err != nil {
 		return err
 	}

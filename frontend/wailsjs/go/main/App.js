@@ -94,6 +94,10 @@ export function ConfigureScreenerLiveAlerts(arg1) {
   return window['go']['main']['App']['ConfigureScreenerLiveAlerts'](arg1);
 }
 
+export function ConfigureScreenerOvernightDownloads(arg1) {
+  return window['go']['main']['App']['ConfigureScreenerOvernightDownloads'](arg1);
+}
+
 export function ConfigureTelegramBot(arg1) {
   return window['go']['main']['App']['ConfigureTelegramBot'](arg1);
 }

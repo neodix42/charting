@@ -134,8 +134,8 @@ test('download status filters precede ten-row pagination and pages clamp as live
  await page.evaluate(()=>{const info=(window as any).__testScreener() as ScreenerInfo;(window as any).__testSetScreener({jobs:info.jobs.map(job=>job.symbol==='symbol24'?{...job,progress:85}:job)});});
  await expect(page.getByRole('progressbar',{name:'SYMBOL24 download progress',exact:true})).toHaveAttribute('value','85');
  await page.getByRole('button',{name:'Cancel downloads',exact:true}).click();await expect(jobs).toHaveCount(0);await expect(page.getByText('No running downloads.',{exact:true})).toBeVisible();
- await filter.selectOption('cancelled');await expect(jobs).toHaveCount(4);
- await filter.selectOption('completed');await expect(jobs).toHaveCount(10);await expect(page.getByLabel('Download summary',{exact:true})).toContainText('13 completed · 10 failed · 27 total');
+ await filter.selectOption('cancelled');await expect(jobs).toHaveCount(10);await expect(pages).toContainText('1–10 of 14 downloads');await page.getByRole('button',{name:'Next downloads',exact:true}).click();await expect(jobs).toHaveCount(4);await expect(pages).toContainText('11–14 of 14 downloads');
+ await filter.selectOption('completed');await expect(jobs).toHaveCount(10);await expect(page.getByLabel('Download summary',{exact:true})).toContainText('13 completed · 0 failed · 27 total');
 });
 
 test('all Analysis operators describe closed-bar semantics on hover and keyboard focus',async({page})=>{

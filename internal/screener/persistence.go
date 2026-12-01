@@ -113,6 +113,7 @@ type savedView struct {
 	View    ViewState `json:"view"`
 }
 type savedDownloads struct {
+	Overnight   *overnightState   `json:"overnight,omitempty"`
 	Version     int               `json:"version"`
 	Directory   string            `json:"directory"`
 	Concurrency int               `json:"concurrency"`
@@ -239,14 +240,17 @@ func (m *Manager) persistDownloadsLocked() error {
 	if m.invalidDownloads {
 		return errors.New(m.stateError)
 	}
-	if len(m.jobs) == 0 {
+	if len(m.jobs) == 0 && m.overnight == nil {
 		return nil
 	}
 	version := 1
 	if len(m.sourceOrder) > 0 {
 		version = 2
 	}
-	saved := savedDownloads{Version: version, Directory: m.batchDirectory, Concurrency: m.concurrency, Jobs: m.jobs, Publication: m.publication, SourceOrder: m.sourceOrder}
+	if m.overnight != nil {
+		version = 3
+	}
+	saved := savedDownloads{Overnight: m.overnight, Version: version, Directory: m.batchDirectory, Concurrency: m.concurrency, Jobs: m.jobs, Publication: m.publication, SourceOrder: m.sourceOrder}
 	data, err := json.Marshal(saved)
 	if err != nil {
 		return err
@@ -280,7 +284,7 @@ func (m *Manager) loadDownloads() error {
 	if err != nil {
 		return err
 	}
-	if saved.Version != 1 && saved.Version != 2 {
+	if saved.Version != 1 && saved.Version != 2 && saved.Version != 3 {
 		return errors.New("unsupported download queue version; original file preserved")
 	}
 	directory, err := normalizeDirectory(saved.Directory)
@@ -290,7 +294,14 @@ func (m *Manager) loadDownloads() error {
 	if len(saved.Jobs) == 0 || len(saved.Jobs) > 40000 || saved.Concurrency < 1 || saved.Concurrency > legacyMaxConcurrency {
 		return errors.New("invalid saved download queue limits")
 	}
-	if saved.Version == 2 {
+	if saved.Version == 3 {
+		if err := validateOvernightState(saved.Overnight, saved.Jobs, directory); err != nil {
+			return err
+		}
+	} else if saved.Overnight != nil {
+		return errors.New("legacy queue contains overnight metadata")
+	}
+	if saved.Version == 2 || saved.Version == 3 && len(saved.SourceOrder) > 0 {
 		if err := validateSequentialQueue(saved.Jobs, saved.SourceOrder, saved.Concurrency); err != nil {
 			return err
 		}
@@ -340,6 +351,7 @@ func (m *Manager) loadDownloads() error {
 	}
 	m.jobs, m.batchDirectory, m.publication = saved.Jobs, directory, saved.Publication
 	m.sourceOrder = append([]string(nil), saved.SourceOrder...)
+	m.overnight = copyOvernight(saved.Overnight)
 	if m.publication == nil {
 		m.publication = map[string]string{}
 	}
@@ -464,14 +476,8 @@ func (m *Manager) Resume() (Info, error) {
 		return m.infoLocked(), errors.New(m.runtimeError)
 	}
 	before := append([]Job(nil), m.jobs...)
-	if m.batchDirectory != "" {
-		if err := recoverHistoryPublications(m.batchDirectory); err != nil {
-			return m.infoLocked(), fmt.Errorf("recover published histories before retry: %w", err)
-		}
-		m.restorePublishedDownloads()
-		if err := m.reconcileCompletedHistoryPaths(m.batchDirectory); err != nil {
-			return m.infoLocked(), err
-		}
+	if err := m.recoverDownloadQueueLocked(); err != nil {
+		return m.infoLocked(), err
 	}
 	for i := range m.jobs {
 		if m.jobs[i].Status == "failed" {
@@ -548,4 +554,17 @@ func downloadBatchRequest(jobs []Job, concurrency int) (Request, error) {
 		}
 	}
 	return request, nil
+}
+
+// Recovery precedes both explicit Resume and the bounded owned overnight retry.
+// A committed publication is never mistaken for an unfinished provider read.
+func (m *Manager) recoverDownloadQueueLocked() error {
+	if m.batchDirectory == "" {
+		return nil
+	}
+	if err := recoverHistoryPublications(m.batchDirectory); err != nil {
+		return fmt.Errorf("recover published histories before retry: %w", err)
+	}
+	m.restorePublishedDownloads()
+	return m.reconcileCompletedHistoryPaths(m.batchDirectory)
 }

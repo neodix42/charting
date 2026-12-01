@@ -1140,6 +1140,39 @@ export namespace predictions {
 }
 
 export namespace screener {
+	export class OvernightInfo {
+	    enabled: boolean;
+	    timeZone: string;
+	    status: string;
+	    message: string;
+	    nextRun?: number;
+	    lastStarted?: number;
+	    lastCompleted?: number;
+	    cutoff?: string;
+	    total: number;
+	    completed: number;
+	    failed: number;
+
+	    static createFrom(source: any = {}) {
+	        return new OvernightInfo(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.timeZone = source["timeZone"];
+	        this.status = source["status"];
+	        this.message = source["message"];
+	        this.nextRun = source["nextRun"];
+	        this.lastStarted = source["lastStarted"];
+	        this.lastCompleted = source["lastCompleted"];
+	        this.cutoff = source["cutoff"];
+	        this.total = source["total"];
+	        this.completed = source["completed"];
+	        this.failed = source["failed"];
+	    }
+	}
+
 
 	export class DataProvenance {
 	    syntheticSource?: string;
@@ -2250,6 +2283,7 @@ export namespace screener {
 	    }
 	}
 	export class Info {
+	    overnight?: OvernightInfo;
 	    directory: string;
 	    runtimeAvailable: boolean;
 	    runtimeError?: string;
@@ -2269,6 +2303,7 @@ export namespace screener {
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.overnight = this.convertValues(source["overnight"], OvernightInfo);
 	        this.directory = source["directory"];
 	        this.runtimeAvailable = source["runtimeAvailable"];
 	        this.runtimeError = source["runtimeError"];

@@ -58,6 +58,13 @@ func (a *App) ConfigureScreenerConcurrency(concurrency int) (screener.Info, erro
 	return a.screener.ConfigureConcurrency(concurrency)
 }
 
+func (a *App) ConfigureScreenerOvernightDownloads(enabled bool) (screener.Info, error) {
+	if err := a.awaitService("screener"); err != nil {
+		return screener.Info{}, err
+	}
+	return a.screener.ConfigureOvernightDownloads(enabled)
+}
+
 func (a *App) ChooseScreenerDirectory() (string, error) {
 	if err := a.awaitService("screener"); err != nil {
 		return "", err

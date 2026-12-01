@@ -96,6 +96,7 @@ func (a *App) initializeServices(ctx context.Context) error {
 	a.mu.Lock()
 	a.screener = scanner
 	a.mu.Unlock()
+	scanner.StartOvernight(ctx)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
