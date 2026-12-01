@@ -4900,3 +4900,22 @@ export namespace comparison {
 	    }
 	}
 }
+
+export namespace networkinfo {
+
+	export class PublicIP {
+	    address: string;
+	    checkedAt: number;
+
+	    static createFrom(source: any = {}) {
+	        return new PublicIP(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.address = source["address"];
+	        this.checkedAt = source["checkedAt"];
+	    }
+	}
+
+}

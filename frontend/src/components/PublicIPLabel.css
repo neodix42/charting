@@ -1,0 +1,2 @@
+.public-ip-label{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:14px 0;border-bottom:1px solid var(--border)}
+.public-ip-label>div{min-width:0;flex:1}.public-ip-label strong{display:block;font-size:.923rem}.public-ip-label code{display:block;margin-top:6px;overflow-wrap:anywhere;user-select:text;font-size:.923rem}.public-ip-label small{display:block;color:var(--muted);margin-top:6px;font-size:.8rem}.public-ip-label .public-ip-error{color:var(--danger)}.public-ip-label>button{flex-shrink:0}

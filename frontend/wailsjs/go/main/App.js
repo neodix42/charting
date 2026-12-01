@@ -210,6 +210,10 @@ export function GetPredictions() {
   return window['go']['main']['App']['GetPredictions']();
 }
 
+export function GetPublicIP() {
+  return window['go']['main']['App']['GetPublicIP']();
+}
+
 export function GetScreener() {
   return window['go']['main']['App']['GetScreener']();
 }

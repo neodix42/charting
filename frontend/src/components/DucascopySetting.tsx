@@ -2,6 +2,7 @@ import {forwardRef,useEffect,useImperativeHandle,useRef,useState} from 'react';
 import type {Backend,DucascopyInfo,DucascopySettings} from '../types';
 import {TRADING_CONFIGURED} from '../workspace/trading';
 import {clearInstrumentCatalog,DUCASCOPY_CONFIGURED} from '../bridge/instruments';
+import {PublicIPLabel} from './PublicIPLabel';
 
 export interface DucascopySettingHandle {flush():Promise<void>}
 const loadError='Could not load JForex settings. Saved credentials have been preserved.';
@@ -68,6 +69,7 @@ export const DucascopySetting=forwardRef<DucascopySettingHandle,{api:Backend;vis
  };
  return <form hidden={!visible} className="settings-section ducascopy-setting" aria-label="Dukascopy settings" onSubmit={event=>{event.preventDefault();perform('save');}}>
   <h3>JForex connection</h3><p>Use your Dukascopy JForex credentials for history and live Bid quotes across all instruments available to your account. Select Dukascopy as the chart source after saving.</p>
+  <PublicIPLabel api={api} visible={visible}/>
   {loading&&<p role="status">Loading JForex settings…</p>}
   <label className="setting-row"><span><strong>Environment</strong><small>Use credentials for the selected JForex environment.</small></span><select aria-label="JForex environment" value={environment} disabled={disabled} onChange={event=>{setEnvironment(event.target.value as DucascopySettings['environment']);edit();}}><option value="demo">Demo</option><option value="live">Live</option></select></label>
   <label className="candle-storage-path"><span>JForex Username</span><input aria-label="JForex Username" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={256} value={username} disabled={disabled} onChange={event=>{setUsername(event.target.value);edit();}}/></label>

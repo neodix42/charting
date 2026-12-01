@@ -1,5 +1,19 @@
 # Implementation status — updated 2026-12-01
 
+## Current public IP in Dukascopy settings — 2026-12-01
+
+Settings → Dukascopy now shows **Current public IP**, a selectable address, its checked UTC timestamp, and **Refresh IP**. The independent label looks up the address asynchronously only when that settings page is visible or explicitly refreshed; it supports IPv4/IPv6, clears old observations during a new check and exposes Unavailable/Retry on failure. Leaving/reopening the page ignores late replies, and the initial StrictMode probe does not issue a duplicate lookup. Lookup state does not disable or submit credential controls and closing Settings does not wait for an IP response.
+
+New `internal/networkinfo/public_ip.go` uses the documented fixed dual-stack ipify HTTPS endpoint, an eight-second request deadline and four-KiB response cap. It validates/canonicalizes the returned address, rejects redirects and invalid/nonpublic results, closes response bodies and omits raw upstream payloads from errors. The new `app_network.go` facade uses application cancellation and does not depend on JForex, Java or account readiness. No address is persisted, and no account data is sent to the lookup service. Frontend types/components/mock bridge, generated Wails bindings, APP_README and decision D244 were updated.
+
+Validation passed:
+
+- `go test -race ./internal/networkinfo`, root bindings and native production-tagged root tests; new-package and root bindings vet. Mocked HTTP tests cover IPv4/IPv6/mapped address normalization, fixed GET/headers, body and deadline bounds, fresh observations, network/status/parse failures, redirects, cancellation and body cleanup. The facade cancellation test uses an uninitialized account/workspace state and sends no HTTP request.
+- Frontend typecheck/lint, **415 unit tests**, production frontend build and **29 distinct browser cases**: four new IP cases, 21 existing Dukascopy cases and four settings appearance cases. An initial refresh test read its unchanged fixture text before the asynchronous refresh started; the corrected request-count wait passes. The inspected `.tools/verification/dukascopy-public-ip.png` shows the label and existing connection controls together.
+- Isolated Wails binding generation, `git diff --check`, and native production build: `source scripts/common.sh; require_native; run_native_go build -tags 'production webkit2_41' -o .tools/public-ip-build/cryptodesk .`. Logs: `.tools/verification/public-ip-*`.
+
+No real IP-service lookup, provider/account call, trade, user-profile mutation or native GUI launch was performed. The displayed address is the lookup service's observation of the app's HTTPS connection, not broker account state. Live endpoint/network and desktop interaction remain unrun; rebuild/restart and open the Dukascopy settings page for the live check.
+
 ## Default dashed Ichimoku cloud midpoint — 2026-12-01
 
 Ichimoku now includes a default-visible **1 px dashed midpoint** at `(cloud top + cloud bottom) / 2`. The renderer derives it from the existing paired cloud values, using the same warm-up and projected timestamps; crossings, loaded market gaps, parameter changes and candle corrections stay aligned. It uses the indicator's primary color and updates in the existing chart/series lifecycle. The cloud primitive remains attached to its original span-A host. Midpoint visibility is independent of fill/outlines, and clearing it removes its values and projected timestamps when every component is hidden.

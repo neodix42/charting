@@ -13,6 +13,7 @@ import {hyperliquid} from '../models';
 import {telegram} from '../models';
 import {storage} from '../models';
 import {main} from '../models';
+import {networkinfo} from '../models';
 
 export function AddTradeScreen(arg1:string,arg2:string,arg3:string):Promise<trading.TradeScreen>;
 
@@ -117,6 +118,8 @@ export function GetPredictionStatisticsDownload(arg1:Array<string>):Promise<scre
 export function GetPredictionStatisticsDatasets():Promise<Array<predictions.Dataset>>;
 
 export function GetPredictions():Promise<predictions.Info>;
+
+export function GetPublicIP():Promise<networkinfo.PublicIP>;
 
 export function GetScreener():Promise<screener.Info>;
 
