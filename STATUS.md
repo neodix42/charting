@@ -1,5 +1,21 @@
 # Implementation status — updated 2026-12-01
 
+## Price-only 90-Day Rotation — 2026-12-01
+
+The user explicitly removed volume as a Rotation requirement. The signal audit and shared execution/stop-price checks now validate timestamp/OHLC integrity on a local candle copy without consulting volume. Dated quote-to-USD conversions use the same price-only rule through existing Comparison retrieval/paging. Zero or unavailable volume contributes a usable daily close, and volume-only malformed fields in supplied strategy observations cannot change the ranking. Provider observations are not mutated; shared domain/chart/cache and Snapshot/export OHLCV validation retain their previous contract. This supersedes the volume-specific eligibility statements in the earlier Rotation entries below.
+
+The reported SLV case now has **74 of 91 usable daily prices**: 58 zero-volume observations count, while only the **17 missing candles on 14–30 November** remain signal blockers. A complete price-history retry becomes eligible without requesting volume. Missing/invalid/unfinished/provisional/duplicate/synthetic/calendar-inconsistent price observations, unknown schedules, missing dated FX prices and unfinished monthly execution candles remain explicit prerequisites. The dialog states that volume is not required and no longer advises removing a market because of its volume.
+
+Changed files include new `internal/rotation/price.go`, strategy/diagnostics validation and tests, Comparison FX-price retrieval and service regressions, `ComparisonRotation.tsx`, its diagnostics browser fixture, APP_README and decision D242. No provider, market identity, quote parity, calendar or candle completion rule was relaxed, and no dependency or binding shape changed.
+
+Validation passed:
+
+- `go test -race ./internal/... ./cmd/...`, root bindings tests, native production-tagged root tests, internal/command and bindings vet. Focused Rotation/Comparison race checks cover volume-independent signal/ranking/HOLD, monthly execution, daily-stop exits and dated FX normalization, with invalid/missing price controls. New production-retrieval tests reproduce the 13-market SLV case and recovery. Negative/nonfinite unused-volume tests also prove shared Snapshot validation still rejects those original OHLCV observations.
+- Frontend typecheck/lint, **413 unit tests**, production frontend build, and all **12 Rotation browser cases**. The inspected `.tools/verification/rotation-price-requirements.png` shows 74/91 usable prices, only the 17 missing dates, the independent December 2 execution wait and recovery to an eligible result when the missing prices arrive.
+- `git diff --check`; native build using `source scripts/common.sh; require_native; run_native_go build -tags 'production webkit2_41' -o .tools/rotation-price-build/cryptodesk .`. Evidence logs: `.tools/verification/rotation-price-*`.
+
+No live provider/account request, real trade, user-profile mutation or desktop GUI run was performed. Rebuild/restart and Recalculate to apply the policy to an existing session. Ignoring volume does not supply the genuinely missing SLV candles.
+
 ## Automatic overnight downloaded D1/W1 updates — 2026-12-01
 
 CryptoDesk now starts one cancellable Go scheduler from both Screener application startup paths, independently of the active tab. The user's confirmed scope is computer-local 00:00–04:00 and assets with existing published Dukascopy/Hyperliquid D1/W1 files. It is enabled by default and has a saved Downloader opt-out. An initial eligible pass and a final 04:00 catch-up use an explicit five-second UTC close buffer and up to five minutes of boundary grace; existing started work may finish later. Calendar wall-clock boundaries handle daylight-saving changes. No OS task, wake service, dependency or global setting is installed.

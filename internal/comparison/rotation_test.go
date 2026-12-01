@@ -107,7 +107,7 @@ func TestRotationConvertsDatedQuotesWithoutAssumingStablecoinParity(t *testing.T
 }
 
 func TestRotationMissingFXAndTemporaryFailureBlockAllocation(t *testing.T) {
-	for _, kind := range []string{"missing-fx", "provider-error", "invalid", "zero-volume", "unfinished", "stale"} {
+	for _, kind := range []string{"missing-fx", "provider-error", "invalid", "unfinished", "stale"} {
 		t.Run(kind, func(t *testing.T) {
 			m, f, ids := rotationFixture(t)
 			if kind == "missing-fx" {
@@ -125,8 +125,6 @@ func TestRotationMissingFXAndTemporaryFailureBlockAllocation(t *testing.T) {
 				switch kind {
 				case "invalid":
 					bars[len(bars)-1].Close = math.NaN()
-				case "zero-volume":
-					bars[len(bars)-1].Volume = 0
 				case "unfinished":
 					bars[len(bars)-1].Closed = false
 				case "stale":

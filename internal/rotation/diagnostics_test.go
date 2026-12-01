@@ -33,9 +33,14 @@ func TestPendingDiagnosticsExplainOneBadMarketAndSeparateMonthlyExecutionWait(t 
 	slv.Asset.NativeID = "@265"
 	slv.Asset.Exchange = "hyperliquid"
 	badDates := []int64{bounds.SignalStart + 10*Day, bounds.SignalEnd - Day}
-	for _, at := range badDates {
-		editBar(&slv, at, func(bar *domain.Candle) { bar.Volume = 0 })
+	observed := slv.Bars[:0]
+	for _, bar := range slv.Bars {
+		if bar.Time != badDates[0] && bar.Time != badDates[1] {
+			bar.Volume = 0
+			observed = append(observed, bar)
+		}
 	}
+	slv.Bars = observed
 	assets = append(assets, slv)
 	result := run(t, assets, config, now)
 	if result.SignalReady || result.ReadyAssets != 12 || result.PendingAssets != 1 || result.IneligibleAssets != 0 || result.Recommendation.Action != "ANALYSIS PENDING" || result.Recommendation.Instrument != nil || result.Portfolio.Available {
@@ -45,8 +50,8 @@ func TestPendingDiagnosticsExplainOneBadMarketAndSeparateMonthlyExecutionWait(t 
 	if bad.ExpectedCloses != 91 || bad.ValidCloses != 89 || bad.HistoricalPrice == nil || bad.LatestPrice == nil || bad.Return90d != nil || bad.Rank != 0 {
 		t.Fatal("keep valid endpoints without ranking invalid history", bad)
 	}
-	issue := findIssue(bad.Issues, "signal", "zero_volume")
-	if issue == nil || !issue.Blocking || !reflect.DeepEqual(issue.Dates, badDates) || issue.Count != 2 || !strings.Contains(issue.Message, "present") || !strings.Contains(issue.Action, "may not change zero volume") {
+	issue := findIssue(bad.Issues, "signal", "missing_candle")
+	if issue == nil || !issue.Blocking || !reflect.DeepEqual(issue.Dates, badDates) || issue.Count != 2 || !strings.Contains(issue.Message, "Missing") {
 		t.Fatal(issue)
 	}
 	wait := findIssue(result.Issues, "execution", "waiting_close")
@@ -78,8 +83,6 @@ func TestSignalAuditReportsEveryUnusableDateAndDoesNotInventMissingCandles(t *te
 		code  string
 		apply func(*domain.Candle)
 	}{
-		{"zero_volume", func(bar *domain.Candle) { bar.Volume = 0 }},
-		{"unavailable_volume", func(bar *domain.Candle) { bar.VolumeUnavailable = true }},
 		{"invalid_candle", func(bar *domain.Candle) { bar.Close = math.NaN() }},
 		{"unfinished_candle", func(bar *domain.Candle) { bar.Closed = false }},
 		{"provisional_candle", func(bar *domain.Candle) { bar.Quality = "provisional" }},
@@ -88,6 +91,8 @@ func TestSignalAuditReportsEveryUnusableDateAndDoesNotInventMissingCandles(t *te
 	for i, change := range changes {
 		editBar(&a, bounds.SignalStart+int64(i+1)*Day, change.apply)
 	}
+	editBar(&a, bounds.SignalStart+9*Day, func(bar *domain.Candle) { bar.Volume = 0 })
+	editBar(&a, bounds.SignalStart+10*Day, func(bar *domain.Candle) { bar.VolumeUnavailable = true })
 	duplicateDate := bounds.SignalStart + 7*Day
 	for _, bar := range a.Bars {
 		if bar.Time == duplicateDate {
@@ -104,7 +109,7 @@ func TestSignalAuditReportsEveryUnusableDateAndDoesNotInventMissingCandles(t *te
 	}
 	result := run(t, []AssetInput{a}, config, now)
 	got := result.Assets[0]
-	if got.ValidCloses != 83 || got.ExpectedCloses != 91 || got.Eligibility != "pending" {
+	if got.ValidCloses != 85 || got.ExpectedCloses != 91 || got.Eligibility != "pending" {
 		t.Fatal(got)
 	}
 	for i, change := range changes {

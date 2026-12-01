@@ -380,7 +380,7 @@ func (fx *rotationFX) rates(quote string) ([]rotation.FXClose, error) {
 	}
 	names := []string{}
 	for i, leg := range path {
-		bars, e := fx.m.snapshotHistory(fx.ctx, fmt.Sprintf("%s/fx%s%d", fx.id, quote, i), leg.asset, fx.from, fx.last)
+		bars, e := fx.m.rotationPriceHistory(fx.ctx, fmt.Sprintf("%s/fx%s%d", fx.id, quote, i), leg.asset, fx.from, fx.last)
 		if e != nil {
 			e = fmt.Errorf("%s-to-USD conversion from %s %s: %w", quote, leg.asset.Exchange, leg.asset.NativeID, e)
 			fx.loaded[quote] = rotationFXResult{err: e}
@@ -388,7 +388,7 @@ func (fx *rotationFX) rates(quote string) ([]rotation.FXClose, error) {
 		}
 		for at, value := range values {
 			bar, ok := bars[at]
-			if !ok || bar.Volume <= 0 || bar.VolumeUnavailable || bar.Synthetic || bar.Approximate {
+			if !ok || bar.Synthetic || bar.Approximate {
 				delete(values, at)
 				continue
 			}
@@ -413,6 +413,32 @@ func (fx *rotationFX) rates(quote string) ([]rotation.FXClose, error) {
 	fx.loaded[quote] = result
 	return append([]rotation.FXClose(nil), result.rates...), nil
 }
+
+// Conversion uses the same completed authoritative prices as the rotation
+// signal. Keep retrieval shared while excluding volume from this strategy's
+// validation; ordinary Snapshot/export callers retain full OHLCV validation.
+func (m *Manager) rotationPriceHistory(ctx context.Context, id string, asset Asset, from, last int64) (map[int64]domain.Candle, error) {
+	bars, err := m.dailyHistory(ctx, id, asset, from, last, true)
+	if err != nil {
+		return nil, err
+	}
+	prices := make(map[int64]domain.Candle, len(bars))
+	seen := make(map[int64]bool, len(bars))
+	for _, bar := range bars {
+		if bar.Time%day != 0 || rotation.ValidatePriceCandle(bar) != nil {
+			return nil, errors.New("Provider returned an invalid daily price candle")
+		}
+		if seen[bar.Time] {
+			return nil, errors.New("Provider returned duplicate daily candles")
+		}
+		seen[bar.Time] = true
+		if bar.Closed && bar.Quality == "authoritative" {
+			prices[bar.Time] = bar
+		}
+	}
+	return prices, nil
+}
+
 func (fx *rotationFX) sources() []string {
 	fx.mu.Lock()
 	defer fx.mu.Unlock()

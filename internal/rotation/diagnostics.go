@@ -45,7 +45,7 @@ func issueSummary(issue DataIssue) string {
 }
 
 // inspectSignal records every unusable observation rather than stopping at the
-// first bad day. A present zero-volume row is not misreported as a missing row.
+// first bad day. Volume does not determine whether a daily price is usable.
 // Native endpoint prices may remain useful even when another date blocks ranks.
 func inspectSignal(a AssetInput, from, to int64) (map[int64]domain.Candle, map[int64]domain.Candle, int, []DataIssue) {
 	valid, prices := map[int64]domain.Candle{}, map[int64]domain.Candle{}
@@ -68,7 +68,7 @@ func inspectSignal(a AssetInput, from, to int64) (map[int64]domain.Candle, map[i
 			delete(prices, bar.Time)
 			continue
 		}
-		if bar.Time%Day != 0 || bar.Validate() != nil {
+		if bar.Time%Day != 0 || ValidatePriceCandle(bar) != nil {
 			add("invalid_candle", bar.Time)
 			continue
 		}
@@ -89,14 +89,6 @@ func inspectSignal(a AssetInput, from, to int64) (map[int64]domain.Candle, map[i
 			continue
 		}
 		prices[bar.Time] = bar
-		if a.Calendar.Kind == "continuous" && bar.VolumeUnavailable {
-			add("unavailable_volume", bar.Time)
-			continue
-		}
-		if a.Calendar.Kind == "continuous" && bar.Volume <= 0 {
-			add("zero_volume", bar.Time)
-			continue
-		}
 		valid[bar.Time] = bar
 	}
 	expected := 0
@@ -109,7 +101,7 @@ func inspectSignal(a AssetInput, from, to int64) (map[int64]domain.Candle, map[i
 		}
 	}
 	issues := []DataIssue{}
-	for _, code := range []string{"missing_candle", "invalid_candle", "duplicate_candle", "unfinished_candle", "provisional_candle", "zero_volume", "unavailable_volume", "synthetic_candle", "calendar_conflict"} {
+	for _, code := range []string{"missing_candle", "invalid_candle", "duplicate_candle", "unfinished_candle", "provisional_candle", "synthetic_candle", "calendar_conflict"} {
 		group := groups[code]
 		if len(group) == 0 {
 			continue
@@ -124,19 +116,13 @@ func inspectSignal(a AssetInput, from, to int64) (map[int64]domain.Candle, map[i
 		case "missing_candle":
 			message = "Missing expected completed D1 candle"
 		case "invalid_candle":
-			message = "Invalid D1 timestamp or OHLCV values"
+			message = "Invalid D1 timestamp or OHLC prices"
 		case "duplicate_candle":
 			message = "Duplicate D1 candle timestamps"
 		case "unfinished_candle":
 			message = "Expected historical D1 candle is still marked unfinished"
 		case "provisional_candle":
 			message = "D1 candle is not authoritative"
-		case "zero_volume":
-			message = "D1 candle is present but has zero volume"
-			action = "Retry analysis to retrieve corrected D1 data for these dates. Zero-volume candles cannot validate this continuously traded market. If the provider confirms no traded candles, explicitly remove this market or select a source with valid history; repeating the download may not change zero volume."
-		case "unavailable_volume":
-			message = "D1 candle is present but its volume is unavailable"
-			action = "Retry D1 retrieval for these dates. This continuously traded market requires provider-supplied volume; unavailable volume cannot be assumed positive."
 		case "synthetic_candle":
 			message = "D1 candle is synthetic or approximate"
 		case "calendar_conflict":

@@ -323,7 +323,7 @@ func candleMap(in AssetInput, from, to int64) (map[int64]domain.Candle, string) 
 		if bar.Time < from || bar.Time > to {
 			continue
 		}
-		if bar.Time%Day != 0 || bar.Validate() != nil {
+		if bar.Time%Day != 0 || ValidatePriceCandle(bar) != nil {
 			return nil, "Provider returned a missing or invalid daily candle"
 		}
 		if _, exists := result[bar.Time]; exists {
@@ -334,9 +334,6 @@ func candleMap(in AssetInput, from, to int64) (map[int64]domain.Candle, string) 
 		}
 		if bar.Synthetic || bar.Approximate {
 			return nil, "Synthetic or approximate candles cannot establish an authoritative momentum signal"
-		}
-		if in.Calendar.Kind == "continuous" && (bar.VolumeUnavailable || bar.Volume <= 0) {
-			return nil, "A continuously traded market has a zero or unavailable-volume daily candle"
 		}
 		if !tradingDay(in.Calendar, bar.Time) {
 			return nil, "Daily candles disagree with the verified trading calendar"

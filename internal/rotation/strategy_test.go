@@ -108,7 +108,7 @@ func TestUnfinishedExcludedAndMissingExpectedClosesArePending(t *testing.T) {
 	now := testNow()
 	c := DefaultConfig()
 	b, _ := SignalBounds(now, c.Mode)
-	for _, kind := range []string{"unfinished", "provisional", "missing", "invalid", "duplicate", "zero-volume", "unavailable-volume", "stale", "synthetic", "approximate"} {
+	for _, kind := range []string{"unfinished", "provisional", "missing", "invalid", "duplicate", "stale", "synthetic", "approximate"} {
 		t.Run(kind, func(t *testing.T) {
 			a := testAsset("asset", now, c.Mode, 100, 120)
 			target := b.SignalEnd - 10*Day
@@ -133,10 +133,6 @@ func TestUnfinishedExcludedAndMissingExpectedClosesArePending(t *testing.T) {
 						break
 					}
 				}
-			case "zero-volume":
-				editBar(&a, target, func(bar *domain.Candle) { bar.Volume = 0 })
-			case "unavailable-volume":
-				editBar(&a, target, func(bar *domain.Candle) { bar.VolumeUnavailable = true })
 			case "stale":
 				a.Bars = a.Bars[:len(a.Bars)-25]
 			case "synthetic":
