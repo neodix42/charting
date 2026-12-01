@@ -99,6 +99,8 @@ type Manager struct {
 	catalog           Catalog
 	catalogAt         time.Time
 	pages             map[pageKey]page
+	rotationRequests  map[string]*request
+	rotationProgress  map[string]RotationProgress
 }
 
 func New(profile string, source Source) *Manager {
@@ -506,6 +508,9 @@ func (m *Manager) Cancel(id string) {
 		current.cancel()
 	}
 	if current := m.snapshotRequests[id]; current != nil {
+		current.cancel()
+	}
+	if current := m.rotationRequests[id]; current != nil {
 		current.cancel()
 	}
 }

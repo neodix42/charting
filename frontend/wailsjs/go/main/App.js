@@ -513,3 +513,11 @@ export function ExportComparisonSnapshots(arg1) {
 export function ExportComparisonSnapshotPeriod(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['main']['App']['ExportComparisonSnapshotPeriod'](arg1, arg2, arg3, arg4, arg5);
 }
+
+export function AnalyzeComparisonRotation(arg1, arg2, arg3) {
+  return window['go']['main']['App']['AnalyzeComparisonRotation'](arg1, arg2, arg3);
+}
+
+export function GetComparisonRotationProgress(arg1) {
+  return window['go']['main']['App']['GetComparisonRotationProgress'](arg1);
+}

@@ -3,9 +3,12 @@ package exchange
 import (
 	"context"
 	"cryptodesk/internal/domain"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
+	"time"
 )
 
 // Discovery combines public spot and perpetual products. A failed category is
@@ -51,6 +54,28 @@ func instrument(market, id, base, quote, price, size, status string, metadata ma
 		SupportedIntervals: append([]string(nil), domain.Intervals...), ProviderMetadata: metadata}
 }
 
+// Launch timestamps identify the earliest possible daily candle. Binance sends
+// integer milliseconds; Bybit sends a decimal string. Missing or malformed
+// optional metadata leaves inception unknown without discarding the instrument.
+func launchDayUTC(raw json.RawMessage, quoted bool) string {
+	value := string(raw)
+	if quoted {
+		if json.Unmarshal(raw, &value) != nil {
+			return ""
+		}
+	}
+	for _, digit := range value {
+		if digit < '0' || digit > '9' {
+			return ""
+		}
+	}
+	milliseconds, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || milliseconds <= 0 || milliseconds >= 253402300800000 { // 10000-01-01 UTC
+		return ""
+	}
+	return time.UnixMilli(milliseconds).UTC().Format(time.DateOnly)
+}
+
 // Reviewed against Binance's public REST schemas and TradFi perpetual enum on
 // 2026-10-20: /api/v3/exchangeInfo, /fapi/v1/exchangeInfo, /dapi/v1/exchangeInfo.
 func (a *publicAdapter) binanceInstruments(ctx context.Context, category string) ([]domain.Instrument, error) {
@@ -66,7 +91,8 @@ func (a *publicAdapter) binanceInstruments(ctx context.Context, category string)
 	var payload struct {
 		Symbols []struct {
 			Symbol, Status, ContractStatus, BaseAsset, QuoteAsset, ContractType, MarginAsset string
-			IsSpotTradingAllowed                                                             bool `json:"isSpotTradingAllowed"`
+			OnboardDate                                                                      json.RawMessage `json:"onboardDate"`
+			IsSpotTradingAllowed                                                             bool            `json:"isSpotTradingAllowed"`
 			Filters                                                                          []struct{ FilterType, TickSize, StepSize string }
 		}
 	}
@@ -95,8 +121,13 @@ func (a *publicAdapter) binanceInstruments(ctx context.Context, category string)
 				size = f.StepSize
 			}
 		}
-		result = append(result, instrument(market, v.Symbol, v.BaseAsset, v.QuoteAsset, price, size, status,
-			map[string]string{"category": category, "contractType": v.ContractType, "settleCoin": v.MarginAsset}))
+		metadata := map[string]string{"category": category, "contractType": v.ContractType, "settleCoin": v.MarginAsset}
+		if market == "perpetual" {
+			if day := launchDayUTC(v.OnboardDate, false); day != "" {
+				metadata["firstDailyCandleUTC"] = day
+			}
+		}
+		result = append(result, instrument(market, v.Symbol, v.BaseAsset, v.QuoteAsset, price, size, status, metadata))
 	}
 	return result, nil
 }
@@ -119,6 +150,7 @@ func (a *publicAdapter) bybitInstruments(ctx context.Context, category string) (
 				NextPageCursor string `json:"nextPageCursor"`
 				List           []struct {
 					Symbol, BaseCoin, QuoteCoin, Status, ContractType, SettleCoin string
+					LaunchTime                                                    json.RawMessage `json:"launchTime"`
 					PriceFilter                                                   struct{ TickSize string }
 					LotSizeFilter                                                 struct{ BasePrecision, QtyStep string }
 				}
@@ -141,8 +173,13 @@ func (a *publicAdapter) bybitInstruments(ctx context.Context, category string) (
 			if size == "" {
 				size = v.LotSizeFilter.QtyStep
 			}
-			result = append(result, instrument(market, v.Symbol, v.BaseCoin, v.QuoteCoin, v.PriceFilter.TickSize, size, v.Status,
-				map[string]string{"category": category, "contractType": v.ContractType, "settleCoin": v.SettleCoin}))
+			metadata := map[string]string{"category": category, "contractType": v.ContractType, "settleCoin": v.SettleCoin}
+			if market == "perpetual" {
+				if day := launchDayUTC(v.LaunchTime, true); day != "" {
+					metadata["firstDailyCandleUTC"] = day
+				}
+			}
+			result = append(result, instrument(market, v.Symbol, v.BaseCoin, v.QuoteCoin, v.PriceFilter.TickSize, size, v.Status, metadata))
 		}
 		next := payload.Result.NextPageCursor
 		if category == "spot" || next == "" {

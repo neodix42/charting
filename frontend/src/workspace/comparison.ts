@@ -1,5 +1,6 @@
 import type {FeedKey} from '../types';
 import type {LineData,UTCTimestamp,WhitespaceData} from 'lightweight-charts';
+import type {RotationConfig,RotationProgress,RotationResult} from './rotation';
 
 export interface ComparisonView {weeks:number;assets:string[]}
 export interface ComparisonAsset {id?:string;symbol:string;displaySymbol?:string;name:string;exchange:string;market:string;nativeId:string;quoteAsset:string;feedKey?:FeedKey}
@@ -27,6 +28,8 @@ export interface ComparisonBackend {
  ExportComparisonSnapshots(panels:ComparisonResult[]):Promise<string[]>;
  ExportComparisonSnapshotPeriod(requestId:string,view:ComparisonView,periods:number[],endTime:number,days:number):Promise<ComparisonSnapshotPeriodResult>;
  CheckComparisonSnapshotPeriod(requestId:string,view:ComparisonView,periods:number[],endTime:number,days:number):Promise<ComparisonSnapshotPeriodCoverage>;
+ AnalyzeComparisonRotation(requestId:string,selections:string[],config:RotationConfig):Promise<RotationResult>;
+ GetComparisonRotationProgress(requestId:string):Promise<RotationProgress>;
  CancelComparisonRequest(requestId:string):Promise<void>;
 }
 export const defaultComparisonView=():ComparisonView=>({weeks:4,assets:['BTC','ETH','TON','HYPE','ZEN','APT','NEAR']});

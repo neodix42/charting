@@ -5,7 +5,9 @@ import {errorText,type Market} from '../types';
 import {AssetPicker} from './AssetPicker';
 import {ComparisonChart,type ComparisonCursor} from './ComparisonChart';
 import {ComparisonSnapshotPeriod,type SnapshotPeriodSelection} from './ComparisonSnapshotPeriod';
+import {ComparisonRotation,type RotationSelection} from './ComparisonRotation';
 import {comparisonThirdRiseTimes} from '../workspace/comparisonSignals';
+import {rotationSourceID} from '../workspace/rotation';
 import './Comparison.css';
 
 export interface ComparisonHandle {flush():Promise<void>}
@@ -16,6 +18,7 @@ export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visib
  const [hiddenAssets,setHiddenAssets]=useState<ReadonlySet<string>>(()=>new Set()),[pickerSource,setPickerSource]=useState('all'),[sharedCursor,setSharedCursor]=useState<ComparisonCursor|null>(null);
  const [snapshotBusy,setSnapshotBusy]=useState(false),[snapshotError,setSnapshotError]=useState(''),[snapshotPeriod,setSnapshotPeriod]=useState<SnapshotPeriodSelection|null>(null);
  const snapshotLock=useRef(false),snapshotPeriodOrigin=useRef<HTMLButtonElement>(null);
+ const [rotation,setRotation]=useState<RotationSelection|null>(null),rotationOrigin=useRef<HTMLButtonElement>(null);
  const mounted=useRef(false),draft=useRef(view),writer=useRef<ComparisonViewWriter|null>(null),epoch=useRef(0),request=useRef<string|null>(null);
  // Pinned historical windows stay fixed when the latest UTC day changes.
  const automaticRefresh=endTime===0?utcRefresh:0;
@@ -63,7 +66,7 @@ export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visib
  const toggleAsset=(symbol:string)=>{setSharedCursor(null);setHiddenAssets(previous=>{const next=new Set(previous);if(next.has(symbol))next.delete(symbol);else next.add(symbol);return next;});};
  const moveCursor=(owner:string,position:Omit<ComparisonCursor,'owner'>|null)=>setSharedCursor(previous=>position?(previous?.owner===owner&&previous.time===position.time&&previous.id===position.id&&previous.normalizedY===position.normalizedY?previous:{owner,...position}):previous?.owner===owner?null:previous);
  useEffect(()=>{setSharedCursor(null);},[visible,suspended,layout]);
- useEffect(()=>{if(!visible||suspended)setSnapshotPeriod(null);},[visible,suspended]);
+ useEffect(()=>{if(!visible||suspended){setSnapshotPeriod(null);setRotation(null);}},[visible,suspended]);
  const weeks=Number(weeksInput),invalidWeeks=!Number.isInteger(weeks)||weeks<1||weeks>104;
  const markets=catalog?.markets??catalog?.assets??[];
  const results=layout==='overview'?overview?.panels??[]:result?[result]:[];
@@ -90,7 +93,7 @@ export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visib
  const sourceFor=(id:string):ComparisonAsset|undefined=>{const asset=results.flatMap(panel=>panel.series).find(series=>comparisonIdentity(series.asset)===id)?.asset??[...markets,...(catalog?.assets??[])].find(asset=>comparisonIdentity(asset)===id);return asset?(asset.symbol===id&&id.includes('|')?{...asset,symbol:comparisonSelectionLabel(id)}:asset):comparisonSelectionAsset(id);};
  const selected=new Set(view.assets),selectedFeeds=new Set(view.assets.map(id=>sourceFor(id)).filter((asset):asset is ComparisonAsset=>!!asset).map(comparisonFeedIdentity).filter(id=>id!==undefined)),choices=markets.filter(asset=>!selected.has(comparisonIdentity(asset))&&!selectedFeeds.has(comparisonFeedIdentity(asset)??'')&&(pickerSource==='all'||asset.exchange===pickerSource)).map(asset=>({id:comparisonIdentity(asset),label:comparisonLabel(asset),ariaLabel:comparisonOptionName(asset),market:asset.market as Market,details:`${asset.name} · ${comparisonSource(asset)} · ${asset.nativeId}`,search:`${asset.symbol} ${asset.symbol==='TON'?'GRAM Toncoin':''} ${asset.name} ${asset.nativeId} ${asset.exchange}`}));
  const seriesErrors=result?.series.filter(series=>series.error)??[],hasData=result?.series.some(series=>!series.error&&series.points.some(point=>point.pct!==null));
- return <section hidden={!visible} inert={!!snapshotPeriod} className="comparison" data-layout={layout} role="tabpanel" id="comparison-panel" aria-labelledby="comparison-tab">
+ return <section hidden={!visible} inert={!!snapshotPeriod||!!rotation} className="comparison" data-layout={layout} role="tabpanel" id="comparison-panel" aria-labelledby="comparison-tab">
   <header className="comparison-heading"><div><span className="analysis-eyebrow">ASSET PERFORMANCE</span><h1>Comparison</h1><p>{layout==='overview'?'Compare asset performance over 2, 4, 8 and 12 weeks.':'Compare how assets have moved from the same starting close.'}</p></div><div className="comparison-subtabs" role="tablist" aria-label="Comparison sections"><button type="button" id="comparison-daily-tab" role="tab" aria-selected="true" aria-controls="comparison-daily-panel">Daily change</button></div></header>
   <div id="comparison-daily-panel" role="tabpanel" aria-labelledby="comparison-daily-tab">
    {viewError&&<p className="screener-error" role="alert">{viewError} <button type="button" onClick={()=>setReload(value=>value+1)}>Retry saved choices</button></p>}
@@ -104,6 +107,7 @@ export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visib
     <button type="button" disabled={!ready||loading||suspended||!view.assets.length||layout==='single'&&invalidWeeks} onClick={()=>{if(layout==='single'&&weeks!==view.weeks)edit({weeks});else setRefresh(value=>value+1);}}>Refresh</button>
     <button type="button" disabled={!snapshotReady||snapshotBusy} onClick={()=>void snapshot()}>{snapshotBusy?'Saving…':'Snapshot'}</button>
     <button ref={snapshotPeriodOrigin} type="button" disabled={!ready||!catalog||suspended||snapshotBusy||!view.assets.length||layout==='single'&&invalidWeeks} onClick={()=>setSnapshotPeriod({view:copyComparisonView(view),periods:layout==='overview'?[2,4,8,12]:[view.weeks],endTime:through})}>Snapshot period</button>
+    <button ref={rotationOrigin} type="button" disabled={!ready||suspended} onClick={()=>{const assets=view.assets.flatMap(id=>{const asset=sourceFor(id);return asset?[{...asset,id:rotationSourceID(asset)??id}]:[];});setRotation({ids:view.assets.map(id=>{const asset=sourceFor(id);return asset?rotationSourceID(asset)??id:id;}),assets});}}>90-Day Rotation</button>
     </div>
     <div className="comparison-date-controls">
      <div className="comparison-quick-weeks comparison-date-navigation" role="group" aria-label="Comparison date navigation"><button type="button" disabled={navigationDisabled||through-day<firstPossibleEnd} onClick={()=>setEndTime(value=>(value||through)-day)}>Prev</button><button type="button" disabled={navigationDisabled||endTime===0||endTime>=latestClosedTime} onClick={advanceDate}>Next</button><button type="button" disabled={navigationDisabled} onClick={()=>{if(endTime===0)setRefresh(value=>value+1);else setEndTime(0);}}>Today</button></div>
@@ -132,5 +136,6 @@ export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visib
    {layout==='single'&&ready&&!loading&&result&&!hasData&&!loadError&&<div className="comparison-empty"><h2>No comparable daily data</h2><p>Each asset needs a real closing price on {comparisonDate(result.baselineTime)} to share the same starting point.</p></div>}
   </div>
   {visible&&!suspended&&snapshotPeriod&&<ComparisonSnapshotPeriod api={api} selection={snapshotPeriod} origin={snapshotPeriodOrigin.current} onClose={()=>setSnapshotPeriod(null)}/>}
+  {visible&&!suspended&&rotation&&<ComparisonRotation api={api} selection={rotation} origin={rotationOrigin.current} onClose={()=>setRotation(null)}/>}
  </section>;
 });

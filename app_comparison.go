@@ -11,6 +11,7 @@ import (
 	"cryptodesk/internal/comparison"
 	"cryptodesk/internal/domain"
 	"cryptodesk/internal/market"
+	"cryptodesk/internal/rotation"
 )
 
 type comparisonMarketSource struct {
@@ -109,13 +110,32 @@ func (a *App) CancelComparisonRequest(requestID string) {
 	a.mu.Lock()
 	manager := a.comparison
 	a.mu.Unlock()
-	if manager == nil && strings.HasPrefix(requestID, "comparison-snapshot-") {
+	if manager == nil && (strings.HasPrefix(requestID, "comparison-snapshot-") || strings.HasPrefix(requestID, "comparison-rotation-")) {
 		// Retain cancellation even when it beats the export's lazy service setup.
 		manager, _, _ = a.comparisonService()
 	}
 	if manager != nil {
 		manager.Cancel(requestID)
 	}
+}
+
+func (a *App) AnalyzeComparisonRotation(requestID string, selections []string, config rotation.Config) (rotation.Result, error) {
+	manager, ctx, err := a.comparisonService()
+	if err != nil {
+		return rotation.Result{}, err
+	}
+	return manager.AnalyzeRotation(ctx, requestID, selections, config)
+}
+
+func (a *App) GetComparisonRotationProgress(requestID string) (comparison.RotationProgress, error) {
+	manager, _, err := a.comparisonService()
+	if err != nil {
+		return comparison.RotationProgress{}, err
+	}
+	if len(requestID) == 0 || len(requestID) > 96 {
+		return comparison.RotationProgress{}, errors.New("Invalid rotation request identity")
+	}
+	return manager.RotationProgress(requestID), nil
 }
 
 func (a *App) GetComparisonSnapshotDirectory() (string, error) {

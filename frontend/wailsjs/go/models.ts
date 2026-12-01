@@ -4526,3 +4526,291 @@ export namespace comparison {
 	}
 
 }
+
+export namespace rotation {
+
+	export class Asset {
+	    id: string;
+	    symbol: string;
+	    exchange: string;
+	    market: string;
+	    nativeId: string;
+	    quoteAsset: string;
+
+	    static createFrom(source: any = {}) {
+	        return new Asset(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.symbol = source["symbol"];
+	        this.exchange = source["exchange"];
+	        this.market = source["market"];
+	        this.nativeId = source["nativeId"];
+	        this.quoteAsset = source["quoteAsset"];
+	    }
+	}
+	export class AssetMomentumResult {
+	    asset: Asset;
+	    rank: number;
+	    historicalPrice?: number;
+	    latestPrice?: number;
+	    return90d?: number;
+	    startTime: number;
+	    endTime: number;
+	    executionPrice?: number;
+	    executionTime: number;
+	    estimatedUSDPrice?: number;
+	    completeness: string;
+	    eligibility: string;
+	    status: string;
+	    normalizedQuote: string;
+
+	    static createFrom(source: any = {}) {
+	        return new AssetMomentumResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.asset = this.convertValues(source["asset"], Asset);
+	        this.rank = source["rank"];
+	        this.historicalPrice = source["historicalPrice"];
+	        this.latestPrice = source["latestPrice"];
+	        this.return90d = source["return90d"];
+	        this.startTime = source["startTime"];
+	        this.endTime = source["endTime"];
+	        this.executionPrice = source["executionPrice"];
+	        this.executionTime = source["executionTime"];
+	        this.estimatedUSDPrice = source["estimatedUSDPrice"];
+	        this.completeness = source["completeness"];
+	        this.eligibility = source["eligibility"];
+	        this.status = source["status"];
+	        this.normalizedQuote = source["normalizedQuote"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Config {
+	    mode: string;
+	    currentHolding: string;
+	    portfolioValue: number;
+	    feePercent: number;
+	    trailingStopPercent: number;
+	    highWatermark?: number;
+	    equityTime?: number;
+	    watermarkTime?: number;
+	    stopTriggeredTime?: number;
+	    lastStopExitTime?: number;
+
+	    static createFrom(source: any = {}) {
+	        return new Config(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.currentHolding = source["currentHolding"];
+	        this.portfolioValue = source["portfolioValue"];
+	        this.feePercent = source["feePercent"];
+	        this.trailingStopPercent = source["trailingStopPercent"];
+	        this.highWatermark = source["highWatermark"];
+	        this.equityTime = source["equityTime"];
+	        this.watermarkTime = source["watermarkTime"];
+	        this.stopTriggeredTime = source["stopTriggeredTime"];
+	        this.lastStopExitTime = source["lastStopExitTime"];
+	    }
+	}
+	export class PortfolioEstimate {
+	    available: boolean;
+	    reason: string;
+	    grossSaleProceeds: number;
+	    sellingFee: number;
+	    purchaseBudget: number;
+	    buyingFee: number;
+	    purchasedUnits: number;
+	    remainingCash: number;
+	    valueAfterFees: number;
+	    purchasePrice?: number;
+
+	    static createFrom(source: any = {}) {
+	        return new PortfolioEstimate(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.reason = source["reason"];
+	        this.grossSaleProceeds = source["grossSaleProceeds"];
+	        this.sellingFee = source["sellingFee"];
+	        this.purchaseBudget = source["purchaseBudget"];
+	        this.buyingFee = source["buyingFee"];
+	        this.purchasedUnits = source["purchasedUnits"];
+	        this.remainingCash = source["remainingCash"];
+	        this.valueAfterFees = source["valueAfterFees"];
+	        this.purchasePrice = source["purchasePrice"];
+	    }
+	}
+	export class Recommendation {
+	    action: string;
+	    instrument?: Asset;
+	    currentHolding: string;
+	    allocationPercent: number;
+	    reason: string;
+	    steps: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new Recommendation(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.action = source["action"];
+	        this.instrument = this.convertValues(source["instrument"], Asset);
+	        this.currentHolding = source["currentHolding"];
+	        this.allocationPercent = source["allocationPercent"];
+	        this.reason = source["reason"];
+	        this.steps = source["steps"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class StopResult {
+	    evaluated: boolean;
+	    triggered: boolean;
+	    reason: string;
+	    highWatermark?: number;
+	    stopLevel?: number;
+	    equityTime: number;
+	    exitTime: number;
+	    exitReady: boolean;
+	    cashLockedUntil: number;
+
+	    static createFrom(source: any = {}) {
+	        return new StopResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.evaluated = source["evaluated"];
+	        this.triggered = source["triggered"];
+	        this.reason = source["reason"];
+	        this.highWatermark = source["highWatermark"];
+	        this.stopLevel = source["stopLevel"];
+	        this.equityTime = source["equityTime"];
+	        this.exitTime = source["exitTime"];
+	        this.exitReady = source["exitReady"];
+	        this.cashLockedUntil = source["cashLockedUntil"];
+	    }
+	}
+	export class Result {
+	    mode: string;
+	    asOf: number;
+	    reviewTime: number;
+	    signalStart: number;
+	    signalEnd: number;
+	    nextReviewTime: number;
+	    executionTime: number;
+	    executionReady: boolean;
+	    monthlyActionAllowed: boolean;
+	    assets: AssetMomentumResult[];
+	    recommendation: Recommendation;
+	    portfolio: PortfolioEstimate;
+	    stop: StopResult;
+	    warnings: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new Result(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.asOf = source["asOf"];
+	        this.reviewTime = source["reviewTime"];
+	        this.signalStart = source["signalStart"];
+	        this.signalEnd = source["signalEnd"];
+	        this.nextReviewTime = source["nextReviewTime"];
+	        this.executionTime = source["executionTime"];
+	        this.executionReady = source["executionReady"];
+	        this.monthlyActionAllowed = source["monthlyActionAllowed"];
+	        this.assets = this.convertValues(source["assets"], AssetMomentumResult);
+	        this.recommendation = this.convertValues(source["recommendation"], Recommendation);
+	        this.portfolio = this.convertValues(source["portfolio"], PortfolioEstimate);
+	        this.stop = this.convertValues(source["stop"], StopResult);
+	        this.warnings = source["warnings"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace comparison {
+	export class RotationProgress {
+	    requestId: string;
+	    completed: number;
+	    total: number;
+	    message: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RotationProgress(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestId = source["requestId"];
+	        this.completed = source["completed"];
+	        this.total = source["total"];
+	        this.message = source["message"];
+	    }
+	}
+}

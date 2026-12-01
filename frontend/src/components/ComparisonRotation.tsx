@@ -1,0 +1,119 @@
+import {useEffect,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
+import type {ComparisonAsset,ComparisonBackend} from '../workspace/comparison';
+import {comparisonExchange,comparisonIdentity,comparisonLabel,comparisonPercent,comparisonPrice,comparisonSelectionLabel,comparisonSource} from '../workspace/comparison';
+import type {RotationConfig,RotationProgress,RotationResult,RotationSortKey} from '../workspace/rotation';
+import {defaultRotationConfig,rotationDateInput,rotationDateTime,rotationMoney,rotationTimestamp,rotationUnits,sortRotationAssets} from '../workspace/rotation';
+import {errorText} from '../types';
+import './ComparisonRotation.css';
+
+export interface RotationSelection {ids:string[];assets:ComparisonAsset[]}
+const headings:Array<[RotationSortKey,string]>=[['rank','Rank'],['instrument','Instrument'],['exchange','Exchange'],['market','Market type'],['quote','Quote currency'],['historicalPrice','Historical starting price'],['latestPrice','Latest completed price'],['return90d','90-day return (%) · USD normalized'],['completeness','Data completeness'],['eligibility','Eligibility'],['status','Status or exclusion reason']];
+type Inputs={mode:'latest'|'monthly';currentHolding:string;portfolioValue:string;feePercent:string;trailingStopPercent:string;highWatermark:string;equityDate:string;watermarkDate:string;triggerDate:string;exitDate:string};
+const initialInputs=():Inputs=>{const config=defaultRotationConfig();return{mode:config.mode,currentHolding:config.currentHolding,portfolioValue:String(config.portfolioValue),feePercent:String(config.feePercent),trailingStopPercent:String(config.trailingStopPercent),highWatermark:'',equityDate:'',watermarkDate:'',triggerDate:'',exitDate:''};};
+export function ComparisonRotation({api,selection,origin,onClose}:{api:ComparisonBackend;selection:RotationSelection;origin:HTMLElement|null;onClose():void}){
+ const [inputs,setInputs]=useState<Inputs>(initialInputs),[result,setResult]=useState<RotationResult|null>(null),[busy,setBusy]=useState(false),[cancelling,setCancelling]=useState(false),[error,setError]=useState(''),[progress,setProgress]=useState<RotationProgress|null>(null),[sort,setSort]=useState<{key:RotationSortKey;descending:boolean}>({key:'rank',descending:false});
+ const dialog=useRef<HTMLElement>(null),heading=useRef<HTMLHeadingElement>(null),alive=useRef(false),request=useRef<string|null>(null),cancelLock=useRef(false),close=useRef<()=>void>(()=>{});
+ const latestDate=rotationDateInput(Math.floor(Date.now()/86400000)*86400-86400);
+ const label=(id:string)=>{if(id==='CASH')return'CASH (USD)';const asset=selection.assets.find(item=>comparisonIdentity(item)===id);return asset?`${comparisonLabel(asset)} · ${comparisonSource(asset)}`:comparisonSelectionLabel(id);};
+ const config=():RotationConfig=>{
+  const portfolioValue=Number(inputs.portfolioValue),feePercent=Number(inputs.feePercent),trailingStopPercent=Number(inputs.trailingStopPercent),highWatermark=inputs.highWatermark.trim()?Number(inputs.highWatermark):undefined;
+  if(!inputs.portfolioValue.trim()||!Number.isFinite(portfolioValue)||portfolioValue<=0)throw Error('Portfolio value must be a positive finite USD amount.');
+  if(!inputs.feePercent.trim()||!Number.isFinite(feePercent)||feePercent<0||feePercent>=100)throw Error('Trading fee per side must be from 0% to less than 100%.');
+  if(!inputs.trailingStopPercent.trim()||!Number.isFinite(trailingStopPercent)||trailingStopPercent<=0||trailingStopPercent>100)throw Error('Trailing stop must be greater than 0% and at most 100%.');
+  if(highWatermark!==undefined&&(!Number.isFinite(highWatermark)||highWatermark<=0))throw Error('High-water mark must be a positive finite USD amount, or left blank.');
+  const value:RotationConfig={mode:inputs.mode,currentHolding:inputs.currentHolding,portfolioValue,feePercent,trailingStopPercent,...(highWatermark===undefined?{}:{highWatermark})};
+  for(const [field,date] of [['equityTime',inputs.equityDate],['watermarkTime',inputs.watermarkDate],['stopTriggeredTime',inputs.triggerDate],['lastStopExitTime',inputs.exitDate]] as const){
+   const time=rotationDateTime(date);
+   if(time!==undefined){if(!Number.isFinite(time)||time<0||date>latestDate)throw Error('Portfolio state dates must identify completed UTC daily candles.');value[field]=time;}
+  }
+  return value;
+ };
+ const analyze=async()=>{
+  if(request.current||cancelLock.current)return;
+  let value:RotationConfig;
+  try{value=config();if(!selection.ids.length)throw Error('No selected instruments. Add assets to Comparison, then open 90-Day Rotation again.');}
+  catch(reason){setError(errorText(reason));setResult(null);return;}
+  const id=`comparison-rotation-${crypto.randomUUID()}`;request.current=id;setBusy(true);setError('');setResult(null);setProgress(null);
+  let polling=true,timer:ReturnType<typeof setTimeout>|undefined;
+  const poll=async()=>{
+   try{const next=await api.GetComparisonRotationProgress(id);if(polling&&alive.current&&request.current===id)setProgress(next);}catch{/* Main request carries retrieval errors; progress is best-effort. */}
+   if(polling&&alive.current&&request.current===id)timer=setTimeout(()=>void poll(),400);
+  };
+  timer=setTimeout(()=>void poll(),100);
+  try{const next=await api.AnalyzeComparisonRotation(id,[...selection.ids],value);if(alive.current&&request.current===id&&!cancelLock.current)setResult(next);}
+  catch(reason){if(alive.current&&request.current===id&&!cancelLock.current)setError(errorText(reason));}
+  finally{polling=false;clearTimeout(timer);if(request.current===id){request.current=null;if(alive.current)setBusy(false);}}
+ };
+ useEffect(()=>{
+  alive.current=true;heading.current?.focus();
+  // Defer the initial read so React StrictMode's probe unmount can cancel it
+  // before any market request begins.
+  const initial=setTimeout(()=>void analyze(),0);
+  const key=(event:KeyboardEvent)=>{
+   if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();close.current();}
+   if(event.key==='Tab'){
+    const items=[...(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),summary,[tabindex="0"]')??[])].filter(item=>item.getClientRects().length),first=items[0],last=items.at(-1);
+    if(!items.length){event.preventDefault();dialog.current?.focus();}
+    else if(!items.includes(document.activeElement as HTMLElement)){event.preventDefault();(event.shiftKey?last:first)?.focus();}
+    else if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}
+    else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
+   }
+  };
+  document.addEventListener('keydown',key,true);
+  return()=>{clearTimeout(initial);alive.current=false;document.removeEventListener('keydown',key,true);if(request.current){const id=request.current;request.current=null;void api.CancelComparisonRequest(id).catch(()=>{});}if(origin?.isConnected&&origin.getClientRects().length)origin.focus();};
+ },[api,origin]);
+ const dismiss=async()=>{
+  if(cancelLock.current)return;
+  if(request.current){
+   const id=request.current;cancelLock.current=true;setCancelling(true);
+   try{await api.CancelComparisonRequest(id);if(request.current===id)request.current=null;}
+   catch(reason){if(alive.current){setError(`Could not cancel analysis: ${errorText(reason)}`);cancelLock.current=false;setCancelling(false);}return;}
+  }
+  if(alive.current)onClose();
+ };
+ close.current=()=>{void dismiss();};
+ const edit=(patch:Partial<Inputs>)=>{setInputs(previous=>({...previous,...patch}));setResult(null);setError('');};
+ const recommendation=result?.recommendation,winner=result?.assets.find(row=>row.asset.id===recommendation?.instrument?.id),reference=winner??result?.assets.find(row=>row.rank===1),portfolio=result?.portfolio,stop=result?.stop;
+ return createPortal(<div className="modal-backdrop rotation-backdrop"><section ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="rotation-heading" className="modal rotation-dialog">
+  <header className="rotation-heading"><div><span className="analysis-eyebrow">ONE HOLDING · D1 MOMENTUM</span><h2 id="rotation-heading" ref={heading} tabIndex={-1}>90-Day Rotation</h2></div><button type="button" aria-label="Close 90-Day Rotation" disabled={cancelling} onClick={()=>void dismiss()}>×</button></header>
+  <p className="rotation-intro">Analyze all {selection.ids.length} selected markets using completed daily candles and a 90-calendar-day lookback. Chart periods and the Comparison Through date do not change this analysis.</p>
+  <form onSubmit={event=>{event.preventDefault();void analyze();}} noValidate>
+   <div className="rotation-inputs">
+    <label>Analysis mode<select aria-label="Rotation analysis mode" value={inputs.mode} disabled={busy} onChange={event=>edit({mode:event.target.value as Inputs['mode']})}><option value="latest">Latest completed candles</option><option value="monthly">Scheduled monthly rotation</option></select></label>
+    <label>Current holding<select aria-label="Rotation current holding" value={inputs.currentHolding} disabled={busy} onChange={event=>edit({currentHolding:event.target.value})}><option value="CASH">CASH (USD)</option>{selection.ids.map(id=><option value={id} key={id}>{label(id)}</option>)}</select></label>
+    <label>Portfolio value (USD)<input type="number" aria-label="Rotation portfolio value" min="0.01" step="any" value={inputs.portfolioValue} disabled={busy} onChange={event=>edit({portfolioValue:event.target.value})}/></label>
+    <label>Trading fee per side (%)<input type="number" aria-label="Rotation fee per side" min={0} max="99.99" step="any" value={inputs.feePercent} disabled={busy} onChange={event=>edit({feePercent:event.target.value})}/></label>
+    <label>Daily trailing stop (%)<input type="number" aria-label="Rotation trailing stop" min="0.01" max={100} step="any" value={inputs.trailingStopPercent} disabled={busy} onChange={event=>edit({trailingStopPercent:event.target.value})}/></label>
+   </div>
+   <details className="rotation-state"><summary>Optional invested-period history and daily trailing stop</summary>
+    <p>Provide actual closing portfolio state to evaluate the stop. Portfolio value above must be the equity at the specified completed daily close. Candle dates below identify the UTC day whose close is used. A high-water mark alone cannot reconstruct missing portfolio history.</p>
+    <div className="rotation-inputs">
+     <label>Existing high-water mark (USD)<input type="number" aria-label="Rotation high-water mark" min="0.01" step="any" placeholder="Unknown" value={inputs.highWatermark} disabled={busy} onChange={event=>edit({highWatermark:event.target.value})}/></label>
+     <label>Portfolio equity candle date (UTC)<input type="date" aria-label="Rotation equity date" max={latestDate} value={inputs.equityDate} disabled={busy} onChange={event=>edit({equityDate:event.target.value})}/></label>
+     <label>High-water mark known through (UTC)<input type="date" aria-label="Rotation watermark date" max={latestDate} value={inputs.watermarkDate} disabled={busy} onChange={event=>edit({watermarkDate:event.target.value})}/></label>
+     <label>Existing stop trigger candle date (UTC)<input type="date" aria-label="Rotation stop trigger date" max={latestDate} value={inputs.triggerDate} disabled={busy} onChange={event=>edit({triggerDate:event.target.value})}/></label>
+     <label>Previous stop exit candle date (UTC)<input type="date" aria-label="Rotation last stop exit date" max={latestDate} value={inputs.exitDate} disabled={busy} onChange={event=>edit({exitDate:event.target.value})}/></label>
+    </div>
+    <p className="muted">Use completed daily closing equity only. Carry the high-water mark across direct switches; reset it only when cash starts a new invested period. After a stop exit, stay in cash until the next monthly review.</p>
+   </details>
+   <div className="rotation-run"><p className="muted">These are editable assumptions, not an account balance or broker position. Default holding: USD cash. USD/USDT conversion requires a verified rate. Nothing is saved or traded.</p><button type="submit" className="primary" disabled={busy||cancelling}>{error?'Retry analysis':'Recalculate'}</button></div>
+  </form>
+  {busy&&<section className="rotation-progress" role="status" aria-live="polite"><p>{cancelling?'Cancelling analysis…':progress?.message||'Retrieving completed daily history…'} {progress&&progress.total>0&&`${progress.completed} / ${progress.total} assets`}</p><progress aria-label="Rotation analysis progress" max={Math.max(1,progress?.total??1)} value={progress?.total?progress.completed:undefined}/></section>}
+  {error&&<p className="screener-error" role="alert">{error}</p>}
+  {result&&recommendation&&<div className="rotation-results" aria-live="polite">
+   <section className="rotation-summary" aria-label="Rotation recommendation">
+    <div><span className="muted">Recommended action</span><h3 className={recommendation.action==='ANALYSIS PENDING'?'rotation-pending':''}>{recommendation.action}</h3><p>{recommendation.reason}</p></div>
+    <dl><div><dt>Recommended instrument / exchange</dt><dd>{recommendation.instrument?<>{recommendation.instrument.symbol} · {comparisonExchange(recommendation.instrument.exchange)} · {recommendation.instrument.nativeId}</>:recommendation.action==='ANALYSIS PENDING'?'Pending; no target allocation':'Cash (USD)'}</dd></div><div><dt>Current holding</dt><dd>{label(recommendation.currentHolding)}</dd></div><div><dt>Recommended allocation</dt><dd>{recommendation.action==='ANALYSIS PENDING'?'Pending':`${recommendation.allocationPercent}%`}</dd></div><div><dt>Latest completed signal candle</dt><dd>{reference?comparisonPrice(reference.latestPrice,reference.asset.quoteAsset):'—'}<small>{rotationTimestamp(reference?.endTime)} (candle start)</small></dd></div><div><dt>Signal start / end</dt><dd>{rotationTimestamp(result.signalStart)}<small>through {rotationTimestamp(result.signalEnd)} (candle starts)</small></dd></div><div><dt>Next scheduled monthly review</dt><dd>{rotationTimestamp(result.nextReviewTime)}</dd></div></dl>
+    {result.mode==='latest'?<p className="rotation-schedule">Immediate analytical recommendation: this is what a review of the latest completed candles would suggest now. It does not create an extra monthly rotation date.</p>:<p className="rotation-schedule">Monthly review boundary: {rotationTimestamp(result.reviewTime)}. Signal uses candle starts T−24h / T−91d. Modeled execution uses the first verified trading candle at or after T, after it completes. {result.monthlyActionAllowed?'This scheduled action is available at its modeled execution boundary.':'No new monthly rotation is permitted now; this is a model of the scheduled review.'}</p>}
+    {result.mode==='monthly'&&<p>Modeled execution candle: {rotationTimestamp(result.executionTime)} · {result.executionReady?'Completed':'Execution price pending; unfinished candles are excluded'}. {winner?.executionPrice!==null&&winner?.executionPrice!==undefined&&<>Modeled price: {comparisonPrice(winner.executionPrice,winner.asset.quoteAsset)}.</>}</p>}
+   </section>
+   <section aria-label="Rotation asset ranking"><h3>Asset ranking</h3><p className="muted">Prices retain their native quote. Returns use verified dated currency normalization where required; no stablecoin parity or replacement market is assumed. Sorting does not alter strategy ranks or tied configured order.</p><div className="rotation-table-wrap" tabIndex={0} role="region" aria-label="Scrollable rotation ranking"><table className="rotation-table"><thead><tr>{headings.map(([key,title])=><th key={key} scope="col" aria-sort={sort.key===key?(sort.descending?'descending':'ascending'):'none'}><button type="button" aria-label={`Sort by ${title}`} onClick={()=>setSort(previous=>({key,descending:previous.key===key?!previous.descending:key==='return90d'}))}>{title}{sort.key===key?(sort.descending?' ↓':' ↑'):''}</button></th>)}</tr></thead><tbody>{sortRotationAssets(result.assets,sort.key,sort.descending).map(row=><tr key={row.asset.id} data-rotation-id={row.asset.id} data-winner={row.asset.id===recommendation.instrument?.id} className={row.asset.id===recommendation.instrument?.id?'rotation-winner':''}><td>{row.rank||'—'}</td><th scope="row">{row.asset.symbol}<small>{row.asset.nativeId}</small>{row.asset.id===recommendation.instrument?.id&&<span className="rotation-winner-label">Winner</span>}</th><td>{comparisonExchange(row.asset.exchange)}</td><td>{row.asset.market}</td><td>{row.asset.quoteAsset||'Unknown'}</td><td>{comparisonPrice(row.historicalPrice,row.asset.quoteAsset)}<small>{rotationTimestamp(row.startTime)}</small></td><td>{comparisonPrice(row.latestPrice,row.asset.quoteAsset)}<small>{rotationTimestamp(row.endTime)}</small></td><td className={row.return90d===null?'':row.return90d>0?'rotation-positive':row.return90d<0?'rotation-negative':''}>{comparisonPercent(row.return90d)}<small>{row.normalizedQuote&&`Basis: ${row.normalizedQuote}`}</small></td><td>{row.completeness}</td><td className={row.eligibility==='pending'?'rotation-pending':''}>{row.eligibility}</td><td>{row.status}</td></tr>)}</tbody></table></div></section>
+   <section aria-label="Rotation next steps"><h3>Concrete next steps</h3>{recommendation.steps.length?<ol>{recommendation.steps.map((step,index)=><li key={index}>{step}</li>)}</ol>:<p>Resolve the data errors, then retry analysis before making an allocation decision.</p>}</section>
+   <section aria-label="Hypothetical portfolio estimate"><h3>Hypothetical portfolio estimate</h3>{portfolio?.available?<><dl className="rotation-estimates"><div><dt>Estimated gross sale proceeds</dt><dd>{rotationMoney(portfolio.grossSaleProceeds)}</dd></div><div><dt>Estimated selling fee</dt><dd>{rotationMoney(portfolio.sellingFee)}</dd></div><div><dt>Available purchase budget</dt><dd>{rotationMoney(portfolio.purchaseBudget)}</dd></div><div><dt>Estimated buying fee</dt><dd>{rotationMoney(portfolio.buyingFee)}</dd></div><div><dt>Estimated purchase price</dt><dd>{rotationMoney(portfolio.purchasePrice)}</dd></div><div><dt>Estimated purchased units</dt><dd>{rotationUnits(portfolio.purchasedUnits)}</dd></div><div><dt>Remaining cash</dt><dd>{rotationMoney(portfolio.remainingCash)}</dd></div><div><dt>Portfolio value after fees</dt><dd>{rotationMoney(portfolio.valueAfterFees)}</dd></div></dl>{recommendation.action==='HOLD'&&<p>No trading fees are charged for HOLD; no switch is required.</p>}</>:<p>{portfolio?.reason||'Estimates unavailable until the analysis is complete.'}</p>}<p className="muted">All quantities and prices are hypothetical estimates at completed closes, not executable broker orders. Derivatives represent fully collateralized 1× long exposure, with no leverage or shorts. Funding, slippage and venue-specific charges are not included.</p></section>
+   <section aria-label="Daily trailing stop"><h3>Daily trailing stop</h3><p>{stop?.reason||'Trailing stop cannot be evaluated without historical portfolio state.'}</p>{stop?.highWatermark!==null&&<p>Invested-period high-water mark: {rotationMoney(stop?.highWatermark)}. Stop level: {rotationMoney(stop?.stopLevel)}.</p>}{stop?.evaluated&&<p>Evaluated portfolio equity candle: {rotationTimestamp(stop.equityTime)}.</p>}{stop?.triggered&&<p className="rotation-pending">Stop triggered. Exit at the following completed daily close: {rotationTimestamp(stop.exitTime)}. {stop.exitReady?'That close is available.':'Wait for that close to complete; do not use intraday prices.'} The stop takes precedence over momentum allocation.</p>}{!!stop?.cashLockedUntil&&<p>Remain in cash until {rotationTimestamp(stop.cashLockedUntil)}.</p>}</section>
+   {!!result.warnings.length&&<ul className="rotation-warnings" aria-label="Rotation data warnings">{result.warnings.map((warning,index)=><li key={index}>{warning}</li>)}</ul>}
+  </div>}
+  <footer className="modal-actions"><button type="button" disabled={cancelling} onClick={()=>void dismiss()}>{cancelling?'Cancelling…':busy?'Cancel analysis':'Close'}</button></footer>
+ </section></div>,document.body);
+}

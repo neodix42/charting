@@ -168,6 +168,29 @@ so a batched flush crossing a candle boundary retains both bars. [S04, S05]
 
 ## Comparison ownership
 
+`internal/rotation` is a pure one-holding strategy engine: immutable supplied
+daily observations, verified trading calendars, dated quote-to-USD factors and
+explicit portfolio state produce momentum ranks, recommendations, hypothetical
+fee estimates and close-only trailing-stop results. It has no UI, transport,
+storage or broker dependency. Monthly signal bounds and execution bounds are
+separate; a scheduled execution cannot precede the review or the modeled sale.
+
+`internal/comparison/rotation.go` freezes selected exact source identities and
+uses the existing catalog and `snapshotHistory`/`HistorySnapshot` cache/paging
+path. Four bounded asset readers share discovered spot FX paths and bounded
+progress. A separate cancellable three-minute operation never owns chart or
+Snapshot cancellation. Historical calendar injection supports scheduled sources;
+known venue policies apply to ordinary public markets, while unknown sessions
+remain pending. Native perpetual launch metadata supplies explicit recent-listing
+evidence without inferring inception from a bounded candle read. Nothing starts
+broker services, subscribes live feeds, writes portfolio state or executes trades.
+
+`ComparisonRotation` owns a frozen source selection, editable assumptions,
+latest/monthly modes, progress polling, sortable ranking and result summaries.
+It fences late replies, cancels on dismissal/suspension, traps focus and restores
+the toolbar origin. Recalculate reruns the engine through the shared history
+cache; no strategy arithmetic is duplicated in the production frontend.
+
 Comparison period snapshots resolve one immutable selection and export eligible
 daily cutoffs backward from the displayed endpoint. A separately cancellable
 request owns bulk history reads and filesystem publication, so ordinary chart

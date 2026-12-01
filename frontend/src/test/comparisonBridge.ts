@@ -2,6 +2,7 @@ import type {FeedKey} from '../types';
 import type {ComparisonAsset,ComparisonBackend,ComparisonCatalog,ComparisonResult,ComparisonOverview,ComparisonView,ComparisonSnapshotPeriodResult,ComparisonSnapshotPeriodCoverage} from '../workspace/comparison';
 import {comparisonDate,comparisonIdentity,copyComparisonView,defaultComparisonView} from '../workspace/comparison';
 import {comparisonChartDiagnostics,comparisonChartResources} from '../components/ComparisonChart';
+import {rotationBridge} from './rotationBridge';
 
 /** Explicit offline browser data only; never installed by the production bridge. */
 export function comparisonBridge():ComparisonBackend {
@@ -105,6 +106,7 @@ export function comparisonBridge():ComparisonBackend {
  });
  let snapshotDirectory=sessionStorage.getItem('comparison-snapshot-directory')||'/explicit-test/snapshots';
  return {
+  ...rotationBridge(()=>catalog),
   async GetComparisonSnapshotDirectory(){return snapshotDirectory;},
   async ConfigureComparisonSnapshotDirectory(directory){snapshotDirectory=directory.trim()||'/explicit-test/snapshots';sessionStorage.setItem('comparison-snapshot-directory',snapshotDirectory);return snapshotDirectory;},
   async ChooseComparisonSnapshotDirectory(){throw Error('Native folder dialog unavailable in explicit browser test mode');},

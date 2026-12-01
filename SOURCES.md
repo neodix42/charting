@@ -144,6 +144,18 @@ https://wails.io/docs/gettingstarted/building/
 
 Production build workflow and artifact location; verify current CLI flags.
 
+## S24 — Rotation venue trading policies (reviewed 2026-12-01)
+
+[Binance perpetual venue policy](https://www.binance.com/en/support/announcement/detail/ecf7318c0d434c339e80878588e700d0) and [Bybit contract terms, section 4.3.7](https://www.bybit.com/common-static/compliance/legal/BYBIT/63338e01e157bb7aac3f3f893aa896e7.pdf).
+
+Continuous venue trading is distinct from an underlying traditional asset's index/oracle sessions. This policy does not prove that a missing candle is a closure. Builder or explicitly scheduled markets still require a verified historical calendar.
+
+## S25 — Public instrument launch metadata (reviewed 2026-12-01)
+
+[Binance USDⓈ-M exchange information](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Exchange-Information), [Binance COIN-M exchange information](https://developers.binance.com/docs/derivatives/coin-margined-futures/market-data/rest-api/Exchange-Information), and [Bybit instruments information](https://bybit-exchange.github.io/docs/v5/market/instrument).
+
+Perpetual onboard/launch timestamps are retained as optional UTC daily availability evidence. Missing or malformed values remain unknown; spot listing dates are not inferred from a bounded response.
+
 ## Source use
 
 Bracketed identifiers in this bundle point here. These are concise paraphrases and original
