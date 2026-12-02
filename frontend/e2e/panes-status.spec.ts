@@ -30,18 +30,29 @@ async function expectPaneRatio(chart:Locator,index:number,ratio:number){
 
 test('healthy public-data details stay in the footer while the crosshair is over future cloud space',async({page})=>{
  await page.goto('/');const chart=chartAt(page);
- await expect(chart.getByLabel('OHLCV')).toContainText('C');
+ await expect(chart.getByLabel('OHLCV')).toContainText(/O\s+[\d,.]+.*H\s+[\d,.]+.*L\s+[\d,.]+.*C\s+[\d,.]+/);
  const reason='Public spot data; current bucket can change until closed';
  await page.evaluate(reason=>(window as any).__testSetHealth({state:'live',reason}),reason);
  await expect(chart.locator('.chart-status')).toContainText(reason);
  await chart.getByLabel('Indicators',{exact:true}).selectOption('ichimoku');
  await page.getByRole('dialog',{name:'Ichimoku Cloud parameters',exact:true}).getByRole('button',{name:'OK',exact:true}).click();
+ await expect(chart.locator('[data-indicator-type="ichimoku"]')).toBeVisible();
  await expect(chart.locator('.chart-message')).toHaveCount(0);
- const position=await page.evaluate(()=>{
-  const geometry=(window as any).__testChartGaps()[0],host=document.querySelector('[data-testid="chart-canvas"]')!.getBoundingClientRect();
-  return{x:host.x+geometry.lastX+geometry.barSpacing*4,y:host.y+host.height*.4};
- });
- await page.mouse.move(position.x,position.y);
+ // The indicator effect and chart resize can settle after the dialog closes.
+ // Recompute the future point so a prior layout cannot leave the pointer over a real candle.
+ await expect.poll(async()=>{
+  const position=await chart.getByTestId('chart-canvas').evaluate(element=>{
+   const id=element.closest('[data-chart-id]')!.getAttribute('data-chart-id');
+   const geometry=(window as any).__testChartGaps().find((entry:{id:string})=>entry.id===id),host=element.getBoundingClientRect();
+   if(!geometry||!geometry.followingLive||host.width<=0||host.height<=0)return null;
+   const x=geometry.lastX+geometry.barSpacing*4;
+   if(!Number.isFinite(x)||geometry.barSpacing<=0||geometry.gapBars<=4||x<=0||x>=Math.min(geometry.timeScaleWidth,host.width)-geometry.barSpacing)return null;
+   return{x:host.x+x,y:host.y+host.height*.4};
+  });
+  if(!position)return '';
+  await page.mouse.move(position.x,position.y);
+  return await chart.getByLabel('OHLCV').textContent();
+ },{message:'the crosshair reaches a visible future cloud point after chart layout settles'}).toContain('awaiting public market data');
  await expect(chart.getByLabel('OHLCV')).toContainText('awaiting public market data');
  await expect(chart.locator('.chart-message')).toHaveCount(0);
  await expect(chart.locator('.chart-status')).toContainText('live');

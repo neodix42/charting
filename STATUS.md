@@ -1,5 +1,13 @@
 # Implementation status — updated 2026-12-02
 
+## Future-cloud hover browser-test readiness — 2026-12-02
+
+The first complete sharded run (`46917054389`, commit `7647258`) finished every native/core/JForex/GTK/packaged-runtime/Telegram-chart verification successfully, including **190 Python tests and 420 frontend units**. Browser shards reported **222/222**, **195/196** and **202/202** passes. The single failure expected the empty future-cloud OHLCV readout after one mouse move but retained the latest candle. Its failed trace could not be downloaded because GitHub rejected diagnostic uploads on the existing storage quota. Both desktop packages also built and verified, with publication still blocked by that quota.
+
+The hover case did not reproduce in **30 ordinary repetitions**, **ten geometry-capture runs**, or **ten runs at 8× CPU slowdown**. The existing initial `C` assertion could match the BTC placeholder before a numeric quote appeared. The test now waits for real O/H/L/C values and the applied Ichimoku indicator, selects the active chart's own diagnostics, validates a visible future point and recomputes/retries the hover within the existing expectation budget. Its actual blank-OHLCV, live/footer and overlay assertions are retained. Application behavior was not changed, and a production defect was not established.
+
+Validation: all **25 related browser tests** pass across panes/status, indicators, visibility and right-gap behavior, and the hardened case passes **20 consecutive repetitions**. Logs: `.tools/verification/panes-status-related.log` and `.tools/verification/panes-status-hardened-repeat.log`. Decision D249 records the test-readiness boundary; subsequent hosted results must be checked for the commit containing this change. Browser fixtures use mocked data and isolated state.
+
 ## Independent native checks and complete browser CI shards — 2026-12-02
 
 Tests run `46903629569` passed core/native, JForex and GTK verification, then reached its shared **60-minute job limit** after **585 of 620 browser cases passed**, with no assertion failures. All four new Profit, % browser cases passed. The remaining browser cases and packaged-runtime checks were interrupted; the attempted diagnostic upload also reported the existing GitHub artifact quota. That canceled run does not establish a complete suite pass.
