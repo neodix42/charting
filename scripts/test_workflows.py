@@ -80,26 +80,35 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertIn("CRYPTODESK_UPDATE_SCREENER: '0'", TESTS)
 
     def test_every_previously_released_test_suite_has_an_independent_check(self):
-        deterministic = step(TESTS, "Verify domain, storage, frontend and packaging")
+        native = section(TESTS, "tests", 2)
+        browsers = section(TESTS, "browser", 2)
+        deterministic = step(native, "Verify domain, storage, frontend and packaging")
         for command in ("./scripts/test.sh", "go test -race -tags webkit2_41 ./...",
                         "go test -race -tags 'production webkit2_41' .", "go vet -tags webkit2_41 ./..."):
             self.assertIn(command, deterministic)
-        browser = step(TESTS, "Verify browser interactions")
-        for command in ("require_node", "npx --no-install playwright install --with-deps chromium", "npm run test:e2e"):
-            self.assertIn(command, browser)
-        runtime = step(TESTS, "Assemble the pinned production Screener runtime")
+        self.assertIn("python3 scripts/jforex_bundle.py --test", step(native, "Verify JForex bridge and SDK bootstrap offline"))
+        self.assertIn("TestGTKClipboardRoundTrip", step(native, "Verify native GTK image clipboard offline"))
+        browser = step(browsers, "Verify browser interactions")
+        self.assertIn("require_node", browser)
+        self.assertIn('npm run test:e2e -- --shard="$PLAYWRIGHT_SHARD/3" --workers=1', browser)
+        tools = step(browsers, "Install pinned browser test tools")
+        for command in ("require_node", "npm ci --ignore-scripts", "npx --no-install playwright install --with-deps chromium"):
+            self.assertIn(command, tools)
+        runtime = step(native, "Assemble the pinned production Screener runtime")
         self.assertIn("require_node", runtime)
         self.assertIn('python3 scripts/screener_bundle.py --target linux-amd64 --destination "$RUNNER_TEMP/screener-runtime"', runtime)
-        smoke = step(TESTS, "Verify packaged indicators, downloads and provider pacing offline")
+        smoke = step(native, "Verify packaged indicators, downloads and provider pacing offline")
         self.assertIn('scripts/smoke-enrichment-runtime.py "$RUNNER_TEMP/screener-runtime"', smoke)
         self.assertIn('--report "$RUNNER_TEMP/test-checks/enrichment-runtime.json"', smoke)
         # Diagnostics uploads previously preceded required runtime checks; a
         # remote artifact-finalization failure then skipped those checks.
-        first_upload = TESTS.index("name: Preserve browser test diagnostics on success or failure")
+        runtime_upload = native.index("name: Preserve packaged runtime diagnostics on success or failure")
         for name in ("Assemble the pinned production Screener runtime",
                      "Verify packaged indicators, downloads and provider pacing offline",
                      "Verify the Telegram signal chart with the packaged browser offline"):
-            self.assertLess(TESTS.index("name: " + name), first_upload)
+            self.assertLess(native.index("name: " + name), runtime_upload)
+        self.assertNotIn("Verify browser interactions", native)
+        self.assertNotIn("Preserve browser test diagnostics", native)
         for name, path in (("Preserve browser test diagnostics on success or failure", "frontend/test-results/"),
                            ("Preserve packaged runtime diagnostics on success or failure", "${{ runner.temp }}/test-checks/")):
             diagnostics = step(TESTS, name)
@@ -107,7 +116,39 @@ class WorkflowPolicyTests(unittest.TestCase):
             self.assertIn("actions/upload-artifact@", diagnostics)
             self.assertIn("path: " + path, diagnostics)
             self.assertIn("if-no-files-found: ignore", diagnostics)
+            self.assertIn("retention-days: 7", diagnostics)
             self.assertNotIn("name: release-", diagnostics)
+
+    def test_all_browser_shards_are_independent_single_worker_checks(self):
+        self.assertEqual(re.findall(r"^  ([a-z][a-z_-]*):$", section(TESTS, "jobs"), re.M), ["tests", "browser"])
+        native = section(TESTS, "tests", 2)
+        browser = section(TESTS, "browser", 2)
+        for job in (native, browser):
+            self.assertIn("runs-on: ubuntu-24.04", job)
+            self.assertIn("timeout-minutes: 60", job)
+            self.assertNotIn("needs:", job)
+        strategy = section(browser, "strategy", 4)
+        self.assertIn("fail-fast: false", strategy)
+        self.assertEqual(section(strategy, "matrix", 6).strip(), "shard: [1, 2, 3]")
+        verify = step(browser, "Verify browser interactions")
+        self.assertIn("PLAYWRIGHT_SHARD: ${{ matrix.shard }}", verify)
+        self.assertIn('--shard="$PLAYWRIGHT_SHARD/3" --workers=1', verify)
+        for filter in ("--grep", "--project", "--test-list", "--max-failures", "--only-changed", "--pass-with-no-tests"):
+            self.assertNotIn(filter, verify)
+        for native_dependency in ("actions/setup-go@", "actions/setup-java@", "jforex-sdk", "jforex_bundle.py",
+                                  "scripts/test.sh", "go test", "webkit2gtk", "screener_bundle.py"):
+            self.assertNotIn(native_dependency, browser)
+        sources = step(browser, "Prepare Ubuntu browser package sources")
+        self.assertIn("timeout-minutes: 3", sources)
+        self.assertIn("sudo --preserve-env=GITHUB_ACTIONS,RUNNER_OS python3 scripts/ci_ubuntu_apt.py", sources)
+        self.assertIn("timeout-minutes: 10", step(browser, "Install pinned browser test tools"))
+        self.assertLess(browser.index("Prepare Ubuntu browser package sources"), browser.index("playwright install --with-deps"))
+        self.assertLess(browser.index("npm ci"), browser.index("npm run test:e2e"))
+        diagnostics = step(browser, "Preserve browser test diagnostics on success or failure")
+        self.assertIn("name: diagnostics-browser-linux-amd64-${{ matrix.shard }}-of-3", diagnostics)
+        self.assertIn("if: always()", diagnostics)
+        self.assertNotIn("continue-on-error:", diagnostics)
+        self.assertIn("workers:1", (ROOT / "frontend/playwright.config.ts").read_text())
 
     def test_python_updater_integration_runs_after_pinned_runtime_install(self):
         driver = (ROOT / "scripts/test.sh").read_text()

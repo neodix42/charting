@@ -75,13 +75,6 @@ jobs:
           CRYPTODESK_CLIPBOARD_TEST: isolated-xvfb
           GDK_BACKEND: x11
         run: xvfb-run -a go test -race -tags clipboardintegration ./internal/desktopimage -run TestGTKClipboardRoundTrip -v -count=1
-      - name: Verify browser interactions
-        run: |
-          source scripts/common.sh
-          require_node
-          cd frontend
-          npx --no-install playwright install --with-deps chromium
-          npm run test:e2e
       - name: Assemble the pinned production Screener runtime
         run: |
           source scripts/common.sh
@@ -97,21 +90,59 @@ jobs:
         run: go test -race ./internal/chartimage -run '^TestHeadlessSharedAnalysisPlot$' -count=1 -v
       # A diagnostics-service outage must not skip required runtime checks.
       # Upload failures still fail the job; no verification is made optional.
-      - name: Preserve browser test diagnostics on success or failure
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: diagnostics-browser-linux-amd64
-          path: frontend/test-results/
-          if-no-files-found: ignore
-          retention-days: 7
-          overwrite: true
       - name: Preserve packaged runtime diagnostics on success or failure
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: diagnostics-runtime-linux-amd64
           path: ${{ runner.temp }}/test-checks/
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
+  # Browser cases need neither the native toolchain nor the JForex SDK. Keep
+  # their full suite independent, with one Playwright worker per isolated shard.
+  browser:
+    name: Browser (${{ matrix.shard }}/3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      VITE_EXPLICIT_TEST_BRIDGE: '0'
+      CRYPTODESK_UPDATE_SCREENER: '0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare Ubuntu browser package sources
+        timeout-minutes: 3
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_OS python3 scripts/ci_ubuntu_apt.py
+      - name: Install pinned browser test tools
+        timeout-minutes: 10
+        run: |
+          source scripts/common.sh
+          require_node
+          cd frontend
+          npm ci --ignore-scripts
+          npx --no-install playwright install --with-deps chromium
+      - name: Verify browser interactions
+        env:
+          PLAYWRIGHT_SHARD: ${{ matrix.shard }}
+        run: |
+          source scripts/common.sh
+          require_node
+          cd frontend
+          npm run test:e2e -- --shard="$PLAYWRIGHT_SHARD/3" --workers=1
+      - name: Preserve browser test diagnostics on success or failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: diagnostics-browser-linux-amd64-${{ matrix.shard }}-of-3
+          path: frontend/test-results/
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true

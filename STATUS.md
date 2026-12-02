@@ -1,5 +1,13 @@
 # Implementation status — updated 2026-12-02
 
+## Independent native checks and complete browser CI shards — 2026-12-02
+
+Tests run `46903629569` passed core/native, JForex and GTK verification, then reached its shared **60-minute job limit** after **585 of 620 browser cases passed**, with no assertion failures. All four new Profit, % browser cases passed. The remaining browser cases and packaged-runtime checks were interrupted; the attempted diagnostic upload also reported the existing GitHub artifact quota. That canceled run does not establish a complete suite pass.
+
+The Tests workflow now keeps all core/native/JForex/GTK/packaged-runtime/chart checks in their existing job and runs the complete browser suite in an independent three-shard matrix. Each shard keeps one Playwright worker, its own 60-minute budget, pinned tools, bounded Ubuntu source/setup steps and no native/Java/SDK dependency. Matrix fail-fast is disabled; diagnostics remain mandatory, always attempted, retained seven days and uniquely named `diagnostics-browser-linux-amd64-{1,2,3}-of-3`. Contents-read permissions and release independence are unchanged. No test or per-test timeout was removed or relaxed.
+
+Validation: installed Playwright 1.64.1 lists **620 tests**, partitioned as **222 + 196 + 202**; the exact multiset union has no missing, duplicate or additional identities. A clean `npm ci --ignore-scripts` install and production frontend build pass. All **190 offline Python tests**, including eight workflow policy tests, and `git diff --check` pass. APP_README and decision D248 describe the budgets and diagnostic names. Fresh hosted results must come from the workflow at this commit; the earlier interrupted run remains incomplete evidence.
+
 ## JForex timeout race found during hosted CI — 2026-12-02
 
 The first pushed trade-percentage commit `d0063ab` passed hosted domain/storage/frontend/packaging verification, including all **420 frontend unit tests**, Go race/vet and native root checks. Tests run `46900192880` then exposed an intermittent offline Java assertion, **timeout remains typed**. `DataJob.fail` interrupted its worker before publishing the owned timeout; the worker could convert `InterruptedException` into a generic `offline` reply and win the correlated single-response guard.
