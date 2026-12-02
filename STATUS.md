@@ -1,4 +1,20 @@
-# Implementation status — updated 2026-12-01
+# Implementation status — updated 2026-12-02
+
+## Trade-history profit percentage — 2026-12-02
+
+Trade history now shows **Profit, %** immediately after **Profit/Loss, pips**. It divides the same confirmed current/final monetary P/L by the recorded **Balance at open**, multiplying by 100. Open/closing rows follow the existing freshness and refresh-error rules; confirmed closed results remain available after restart and account failures. Positive/negative values use the existing colors, genuine zero remains visible, and small nonzero results retain meaningful digits. Hover text identifies the calculation and source basis.
+
+The frontend derives the percentage from existing raw amounts, independently of entry price, margin and monetary display rounding. Missing, invalid or nonpositive balances, stale/unconfirmed P/L, unsupported numeric results and unknown/different currencies show **—** with a reason; no currency conversion or stablecoin parity is invented. No backend schema, saved record or account request was added. APP_README and decision D245 describe the behavior.
+
+Validation passed: frontend typecheck/ESLint, **420 unit tests**, production frontend build, **47 browser cases** covering the new column and existing trade history/screens/filtering/chart overlays, `git diff --check`, and a native production build using the existing project-local SDK (`source scripts/common.sh; require_native; run_native_go build -tags 'production webkit2_41' -o .tools/profit-percent-build/cryptodesk .`). The inspected screenshot is `.tools/verification/trade-profit-percent.png`; logs are `.tools/verification/profit-percent-*`.
+
+Tests use mocked records and isolated browser state. No broker/account request, real trade, user-profile mutation or native GUI launch was performed. Live account values and native desktop interaction remain unverified; rebuild/restart to load the new column.
+
+## Release artifact quota repair — 2026-12-02
+
+The previous desktop release run `46895563303` built both platforms successfully but failed to upload its Actions handoffs because GitHub reported exhausted artifact storage. A read-only audit verified **44 redundant handoffs across 22 successfully published releases (v0.1.98–v0.1.119)** against exact main/push workflow provenance, peeled tag commits, published integrity metadata, downloaded `release.json`/`SHA256SUMS` and artifact origins. The reviewed set was revalidated and removed: **17,111,080,365 bytes** of temporary Actions archives. Published release downloads, test diagnostics, dependency caches and failed/unpublished work were preserved. Audit/apply reports are `.tools/release-artifact-dry-run.json` and `.tools/verification/release-artifact-cleanup.json`.
+
+The publish job now performs the same strict verification before removing its own two handoffs after successful publication, with `actions: write` confined to that job. The new maintenance helper defaults to a read-only JSON audit and requires explicit deletion scope; it rechecks proof before each run's cleanup. APP_README and decision D246 document this lifecycle. All **189 offline Python tests** pass, including **22 new cleanup scope/integrity/rejection tests** and existing release/workflow tests; `git diff --check` passes. Hosted workflows for this change still need monitoring after push, and GitHub can delay quota recalculation after deletion.
 
 ## Current public IP in Dukascopy settings — 2026-12-01
 

@@ -131,10 +131,11 @@ jobs:
     if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # Only this job can create a tag or modify a release. Build jobs get no write
-    # credentials, and checkout never persists credentials in any job.
+    # Only this job can publish and remove its redundant Actions handoff artifacts.
+    # Build jobs get no write credentials; checkout never persists credentials.
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -149,3 +150,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.plan.outputs.version }}
         run: python3 scripts/release.py publish --version "$RELEASE_VERSION" --directory "$RUNNER_TEMP/release-assets"
+      - name: Remove this run's verified published-release handoff artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/cleanup_release_artifacts.py --run-id "$GITHUB_RUN_ID" --current-run --apply

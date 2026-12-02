@@ -53,12 +53,43 @@ export function tradeProtectionDisplay(row:TradeRecord,kind:'SL'|'TP',verificati
  return{note,title:`${title}. ${verification.title}`};
 }
 
-export function tradeProfitLoss(row:TradeRecord,now=Date.now()){
+function profitLossObservation(row:TradeRecord,now:number){
  const closed=row.status==='closed'&&row.closeDate>0,raw=row.profitLoss;
  const state=closed?row.profitLossState==='closed':['open','closing'].includes(row.profitLossState??'');
  const fresh=closed||!!row.profitLossTime&&now-row.profitLossTime<=45000&&row.profitLossTime<=now+5000;
  const available=raw!==undefined&&raw!==''&&Number.isFinite(Number(raw))&&state&&fresh&&(closed||!row.error)&&!!row.profitLossCurrency?.trim()&&(closed||Number(row.remainingSize)>0);
- return {text:available?tradeMoney(raw,row.profitLossCurrency!):'—',label:available?(closed?'Closed':'Current'):'',tone:available?(Number(raw)>0?'profit':Number(raw)<0?'loss':''):'',title:available?row.profitLossBasis||'Exchange-reported position profit/loss':row.profitLossError||(!fresh?'Waiting for fresh exchange profit/loss':'Profit/loss is not yet confirmed')};
+ return {available,label:available?(closed?'Closed':'Current'):'',tone:available?(Number(raw)>0?'profit':Number(raw)<0?'loss':''):'',title:available?row.profitLossBasis||'Exchange-reported position profit/loss':row.profitLossError||(!fresh?'Waiting for fresh exchange profit/loss':'Profit/loss is not yet confirmed')};
+}
+
+export function tradeProfitLoss(row:TradeRecord,now=Date.now()){
+ const {available,...display}=profitLossObservation(row,now);
+ return {text:available?tradeMoney(row.profitLoss,row.profitLossCurrency!):'—',...display};
+}
+
+const decimalAmount=/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const profitPercentFormat=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:'exceptZero'});
+
+/** Return on the recorded opening balance, using the same confirmed current or
+ * final monetary P/L as the adjacent column. No currency parity is assumed. */
+export function tradeProfitPercent(row:TradeRecord,now=Date.now()){
+ const {available,label,tone,title}=profitLossObservation(row,now);
+ const unavailable=(reason:string)=>({text:'—',label:'',tone:'',title:reason});
+ if(!available)return unavailable(title);
+ const rawProfit=row.profitLoss!.trim(),rawBalance=row.balanceAtOpen?.trim();
+ if(!decimalAmount.test(rawProfit))return unavailable('Profit/loss is invalid.');
+ if(!rawBalance)return unavailable('Balance at open is unavailable.');
+ if(!decimalAmount.test(rawBalance)||!Number.isFinite(Number(rawBalance)))return unavailable('Balance at open is invalid.');
+ const balance=Number(rawBalance);
+ if(balance<=0)return unavailable('Profit percentage requires a positive Balance at open.');
+ const profitCurrency=row.profitLossCurrency!.trim().toUpperCase(),balanceCurrency=row.balanceCurrency?.trim().toUpperCase();
+ if(!balanceCurrency)return unavailable('Balance at open currency is unavailable.');
+ if(profitCurrency!==balanceCurrency)return unavailable(`Profit/Loss currency (${profitCurrency}) differs from Balance at open (${balanceCurrency}); no conversion rate is available.`);
+ // Divide before multiplying to avoid overflowing otherwise valid large amounts.
+ const profit=Number(rawProfit),percentage=profit/balance*100;
+ if(!Number.isFinite(percentage)||percentage===0&&profit!==0)return unavailable('Profit percentage is outside the supported numeric range.');
+ // Preserve a nonzero result that would otherwise round to a signed zero.
+ const formatted=percentage!==0&&Math.abs(percentage)<.005?`${percentage>0?'+':''}${percentage.toPrecision(3)}`:profitPercentFormat.format(percentage);
+ return {text:`${formatted}%`,label,tone,title:`Profit/Loss ÷ Balance at open × 100 (${rawProfit} ${profitCurrency} ÷ ${rawBalance} ${balanceCurrency} × 100). ${title}`};
 }
 
 export function tradePipsProfitLoss(row:TradeRecord,now=Date.now()){
