@@ -356,7 +356,16 @@ public final class Bridge implements AutoCloseable {
             if (finished.get()) scheduled.cancel(false);
         }
         void finish() { if (finished.compareAndSet(false, true)) { if (timeout != null) timeout.cancel(false); dataJobs.remove(this); } }
-        void fail(String message) { if (finished.compareAndSet(false, true)) { if (task != null) task.cancel(true); if (timeout != null) timeout.cancel(false); dataJobs.remove(this); failed.accept(message); } }
+        void fail(String message) {
+            if (finished.compareAndSet(false, true)) {
+                if (timeout != null) timeout.cancel(false);
+                dataJobs.remove(this);
+                // Claim the typed deadline response before interruption can
+                // make the worker race it with a generic offline response.
+                try { failed.accept(message); }
+                finally { if (task != null) task.cancel(true); }
+            }
+        }
         void cancel() { fail("JForex historical data request was canceled."); }
     }
 

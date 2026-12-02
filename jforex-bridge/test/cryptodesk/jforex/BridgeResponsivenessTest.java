@@ -115,7 +115,53 @@ public final class BridgeResponsivenessTest {
         return f.events.stream().anyMatch(event -> event.has("health") && event.getAsJsonObject("health").get("reason").getAsString().contains("Retrying automatically"));
     }
 
+    static void deadlineReplyBeforeInterruption(boolean throwingReply) throws Exception {
+        try (Fixture f = new Fixture(5_000)) {
+            CompletableFuture<JsonObject> response = new CompletableFuture<>();
+            AtomicInteger replies = new AtomicInteger();
+            f.bridge.dispatch(f.history("deadline-order"), reply -> {
+                replies.incrementAndGet(); response.complete(reply);
+                if (throwingReply) throw new IllegalStateException("deliberate response consumer failure");
+            });
+            Load load = f.load();
+            var jobsField = Bridge.class.getDeclaredField("dataJobs"); jobsField.setAccessible(true);
+            Set<?> jobs = (Set<?>) jobsField.get(f.bridge);
+            check(jobs.size() == 1, "exactly the stalled history request owns a data job");
+            Object job = jobs.iterator().next();
+            var taskField = job.getClass().getDeclaredField("task"); taskField.setAccessible(true);
+            FutureTask<?> worker = (FutureTask<?>) taskField.get(job);
+            AtomicBoolean interrupted = new AtomicBoolean();
+            taskField.set(job, new FutureTask<Void>(() -> null) {
+                @Override public boolean cancel(boolean mayInterrupt) {
+                    check(mayInterrupt, "deadline must interrupt stalled SDK work");
+                    interrupted.set(true);
+                    boolean canceled = worker.cancel(true);
+                    // Force the worker's interruption response to race before
+                    // cancel returns. This exposes the old ordering on every run.
+                    try { response.get(2, TimeUnit.SECONDS); }
+                    catch (Exception error) { throw new AssertionError("deadline/cancellation must publish a response", error); }
+                    return canceled;
+                }
+            });
+            var fail = job.getClass().getDeclaredMethod("fail", String.class); fail.setAccessible(true);
+            Throwable callbackFailure = null;
+            try { fail.invoke(job, "forced history deadline"); }
+            catch (java.lang.reflect.InvocationTargetException error) { callbackFailure = error.getCause(); }
+            JsonObject reply = response.get(2, TimeUnit.SECONDS);
+            check(reply.getAsJsonObject("error").get("kind").getAsString().equals("timeout"),
+                "deadline owns the typed reply before interruption; actual=" + reply + ", interrupted=" + interrupted.get() + ", canceled=" + worker.isCancelled());
+            check(interrupted.get() && worker.isCancelled(), "deadline cancels SDK work even if the reply consumer throws");
+            check(throwingReply ? callbackFailure instanceof IllegalStateException : callbackFailure == null,
+                "reply consumer failure remains observable after worker cancellation");
+            await(() -> load.progress().stopJob(), "deadline cancellation stops the SDK loader");
+            load.complete(true);
+            check(replies.get() == 1, "interruption and late SDK callbacks cannot duplicate the deadline reply");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        deadlineReplyBeforeInterruption(false);
+        deadlineReplyBeforeInterruption(true);
         try (Fixture f = new Fixture(300, System::currentTimeMillis, 25)) {
             good(f.bridge, f.subscription("auto-retry", "1h")); Load timedOut = f.load();
             await(() -> timedOut.progress().stopJob(), "timed out seed cancels its SDK loader");

@@ -1,5 +1,15 @@
 # Implementation status — updated 2026-12-02
 
+## JForex timeout race found during hosted CI — 2026-12-02
+
+The first pushed trade-percentage commit `d0063ab` passed hosted domain/storage/frontend/packaging verification, including all **420 frontend unit tests**, Go race/vet and native root checks. Tests run `46900192880` then exposed an intermittent offline Java assertion, **timeout remains typed**. `DataJob.fail` interrupted its worker before publishing the owned timeout; the worker could convert `InterruptedException` into a generic `offline` reply and win the correlated single-response guard.
+
+A deterministic regression drives the real dispatched history request and forces that interruption reply before cancellation returns. The original implementation reproducibly emitted `offline` with an interrupted/canceled worker. The fix publishes the typed deadline failure before interruption and performs interruption in `finally`, retaining cancellation even when the response consumer throws. Both normal and throwing consumers are covered, along with SDK stop notification and rejection of late duplicate replies. Production timeouts and retry rules were not lengthened.
+
+Validation: the complete `python3 scripts/jforex_bundle.py --test` offline harness and **ten consecutive full responsiveness runs** pass, and the production bridge rebuilt successfully at `.tools/profit-percent-build/jforex-runtime`. No live account/provider request or user profile was used. IntelliJ exposed no run configuration/run point for the standalone Java test main and could not launch it; its temporary agent logpoint was removed, and the offline harness supplied the reproduction evidence. Decision D247 records the ordering rule.
+
+Desktop release run `46900192925` verified and staged both Linux/Windows packages for v0.1.120, then both uploads failed on GitHub's artifact storage quota; publication was skipped. The 17.11-GB cleanup below completed, but the service reported that quota accounting can take 6–12 hours. This external upload blocker remained at the time of the follow-up fix; a new push requires fresh hosted verification.
+
 ## Trade-history profit percentage — 2026-12-02
 
 Trade history now shows **Profit, %** immediately after **Profit/Loss, pips**. It divides the same confirmed current/final monetary P/L by the recorded **Balance at open**, multiplying by 100. Open/closing rows follow the existing freshness and refresh-error rules; confirmed closed results remain available after restart and account failures. Positive/negative values use the existing colors, genuine zero remains visible, and small nonzero results retain meaningful digits. Hover text identifies the calculation and source basis.
@@ -14,7 +24,7 @@ Tests use mocked records and isolated browser state. No broker/account request, 
 
 The previous desktop release run `46895563303` built both platforms successfully but failed to upload its Actions handoffs because GitHub reported exhausted artifact storage. A read-only audit verified **44 redundant handoffs across 22 successfully published releases (v0.1.98–v0.1.119)** against exact main/push workflow provenance, peeled tag commits, published integrity metadata, downloaded `release.json`/`SHA256SUMS` and artifact origins. The reviewed set was revalidated and removed: **17,111,080,365 bytes** of temporary Actions archives. Published release downloads, test diagnostics, dependency caches and failed/unpublished work were preserved. Audit/apply reports are `.tools/release-artifact-dry-run.json` and `.tools/verification/release-artifact-cleanup.json`.
 
-The publish job now performs the same strict verification before removing its own two handoffs after successful publication, with `actions: write` confined to that job. The new maintenance helper defaults to a read-only JSON audit and requires explicit deletion scope; it rechecks proof before each run's cleanup. APP_README and decision D246 document this lifecycle. All **189 offline Python tests** pass, including **22 new cleanup scope/integrity/rejection tests** and existing release/workflow tests; `git diff --check` passes. Hosted workflows for this change still need monitoring after push, and GitHub can delay quota recalculation after deletion.
+The publish job now performs the same strict verification before removing its own two handoffs after successful publication, with `actions: write` confined to that job. The new maintenance helper defaults to a read-only JSON audit and requires explicit deletion scope; it rechecks proof before each run's cleanup. APP_README and decision D246 document this lifecycle. All **189 offline Python tests** pass, including **22 new cleanup scope/integrity/rejection tests** and existing release/workflow tests; `git diff --check` passes. The first hosted release still hit the delayed quota calculation, so its post-publication cleanup step was not reached.
 
 ## Current public IP in Dukascopy settings — 2026-12-01
 
