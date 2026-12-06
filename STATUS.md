@@ -1,4 +1,12 @@
-# Implementation status — updated 2026-12-02
+# Implementation status — updated 2026-12-06
+
+## Ichimoku midpoint delivery to the installed application — 2026-12-06
+
+The reported missing midpoint came from the installed **v0.1.119** executable, whose manifest identifies `7b13906`. That tag predates midpoint commit `c194cae`; current source already implements the default-visible dashed line and preserves explicit opt-outs. No renderer or workspace migration was needed. APP_README now explains the release boundary and the need to update the desktop installation after rebuilding.
+
+Built the current working sources as **local v0.1.120** with `CRYPTODESK_UPDATE_SCREENER=0 CRYPTODESK_VERSION=0.1.120 ./build.sh`, using the existing project-local native SDK and pinned tools. Installed the exact resulting package with `./release/cryptodesk-0.1.120-linux-amd64/install-user.sh`. Its manifest identifies HEAD `2e0750c` and a modified working tree; installed executable bytes match the root build and contain both the midpoint renderer and visibility control. The user's existing running session was left open; **fully close and reopen CryptoDesk to load the update**. Workspace/profile data was not edited. No Git tag or public release was created.
+
+Validation: **47 frontend indicator/math/model unit tests**, the focused browser case `npm run test:e2e -- indicator-visibility.spec.ts -g 'legacy Ichimoku shows its dashed cloud midpoint'` (**1 pass**, default pixels, opt-out, reload and re-enable), `go test ./internal/domain ./internal/storage`, the production desktop build and `sha256sum -c cryptodesk-SHA256SUMS` pass. An initial Go invocation also named nonexistent `internal/workspace`; the corrected package command passes. The initial installed-version assertion caught the checkout installer selecting the baseline v0.1.0 package; installing from the exact v0.1.120 package corrected it before delivery. Evidence: `.tools/ichimoku-midpoint-{build,install}.log`, `.tools/verification/ichimoku-midpoint-installed.json` and `.tools/verification/ichimoku-midpoint-only.png`. Browser checks use the explicit fixture bridge; native GUI interaction after restart, live feeds and public release publication were not verified in this task.
 
 ## Future-cloud hover browser-test readiness — 2026-12-02
 
