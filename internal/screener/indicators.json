@@ -520,7 +520,7 @@
           "step": 1
         }
       ],
-      "note": "Unshifted values on the calculation row; no future or displaced rows. Each line has its own warm-up."
+      "note": "Unshifted values on the calculation row; no future or displaced rows. Each line has its own warm-up. Cloud midpoint is (span A + span B) / 2 after all three periods are ready."
     },
     {
       "id": "atr",

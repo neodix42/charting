@@ -152,6 +152,7 @@ type AnalysisChart struct {
 	StartIndex        int64                     `json:"startIndex"`
 	Fields            []string                  `json:"fields"`
 	Bars              []AnalysisBar             `json:"bars"`
+	Ichimoku          []AnalysisIchimokuCloud   `json:"ichimoku,omitempty"`
 	ProfitableMatches []AnalysisProfitableMatch `json:"profitableMatches,omitempty"`
 	Trade             *AnalysisTradeLevels      `json:"trade,omitempty"`
 	TradeExecution    *AnalysisTradeExecution   `json:"tradeExecution,omitempty"`
@@ -402,6 +403,7 @@ func (m *Manager) AnalysisCatalogForSource(source string) (AnalysisCatalog, erro
 			continue
 		}
 		file := describeFile(directory, name)
+		file.Fields = availableAnalysisFields(file.Fields)
 		catalog.Files = append(catalog.Files, file)
 		hasOther = hasOther || file.Category == otherAssetCategory
 		for _, field := range file.Fields {
@@ -1077,16 +1079,10 @@ func (m *Manager) AnalysisChart(resultID string, occurrence, before, after int) 
 				continue
 			}
 			operand := reader.operand
-			if operand.Timeframe == "" || operand.Timeframe == "same" || operand.Timeframe == s.metadata.Timeframe {
+			if (operand.Timeframe == "" || operand.Timeframe == "same" || operand.Timeframe == s.metadata.Timeframe) && operand.Offset == 0 && operand.Aggregate != "highest" && operand.Aggregate != "lowest" {
 				continue
 			}
-			key := operand.Timeframe + ":" + strings.ToLower(operand.Field)
-			if operand.Offset > 0 {
-				key += fmt.Sprintf("[offset %d]", operand.Offset)
-			}
-			if operand.Aggregate == "highest" || operand.Aggregate == "lowest" {
-				key += fmt.Sprintf("[%s %d]", operand.Aggregate, operand.Window)
-			}
+			key := analysisChartOperandName(operand, s.metadata.Timeframe)
 			qualified[key] = reader
 		}
 	}
@@ -1121,6 +1117,9 @@ func (m *Manager) AnalysisChart(resultID string, occurrence, before, after int) 
 			}
 		}
 		chart.Bars = append(chart.Bars, AnalysisBar{Index: i, Time: row.timestamp, Values: values})
+	}
+	if err = addAnalysisChartClouds(&chart, compiled, s); err != nil {
+		return AnalysisChart{}, err
 	}
 	if a.request.TradeSimulation != nil && len(chart.Bars) > 0 {
 		profits, err := os.Open(a.matchFiles[resultID] + ".profits")

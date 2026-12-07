@@ -108,7 +108,7 @@ test('MACD uses EMA inputs and waits for the signal EMA warm-up',async()=>{
 test('Ichimoku lines are causal, with independent warm-up periods and readable names',async()=>{
   const rows=candles(70);
   const calculate=await calculator(request('ichimoku'),header);
-  assert.deepEqual(calculate.columns,['tenkan_9','kijun_26','senkou_a_9_26','senkou_b_52']);
+  assert.deepEqual(calculate.columns,['tenkan_9','kijun_26','senkou_a_9_26','senkou_b_52','senkou_midpoint_9_26_52']);
   const midpoint=(i,period)=>(Math.max(...rows.slice(i-period+1,i+1).map(row=>Number(row[2])))+Math.min(...rows.slice(i-period+1,i+1).map(row=>Number(row[3]))))/2;
   for (const [i,row] of rows.entries()) {
     const actual=calculate.next(row,i+2);
@@ -116,9 +116,22 @@ test('Ichimoku lines are causal, with independent warm-up periods and readable n
     assert.equal(actual[1],i<25?'':String(midpoint(i,26)));
     assert.equal(actual[2],i<25?'':String((midpoint(i,9)+midpoint(i,26))/2));
     assert.equal(actual[3],i<51?'':String(midpoint(i,52)));
+    assert.equal(actual[4],i<51?'':String(((midpoint(i,9)+midpoint(i,26))/2+midpoint(i,52))/2));
   }
   const tenkan=await calculator(request('tenkan',{period:9}),header);
   assert.deepEqual(tenkan.columns,['tenkan_9']);
+});
+
+test('Ichimoku midpoint custom periods wait for the longest input and never use later rows',async()=>{
+  const rows=candles(50),parameters={conversion:8,base:3,spanB:5};
+  const full=await calculator(request('ichimoku',parameters),header),prefix=await calculator(request('ichimoku',parameters),header);
+  assert.equal(full.columns.at(-1),'senkou_midpoint_8_3_5');
+  for(const [index,row] of rows.entries()){
+    const actual=full.next(row,index+2);
+    if(index<7)assert.equal(actual.at(-1),'');
+    else assert.equal(Number(actual.at(-1)),(Number(actual[2])+Number(actual[3]))/2);
+    if(index<20)assert.deepEqual(prefix.next(row,index+2),actual);
+  }
 });
 
 test('tick prices support automatic bid and explicit ask sources; candle indicators reject tick files',async()=>{

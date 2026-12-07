@@ -448,6 +448,25 @@ func TestPublicAlertRawJournalRecoversBeforeAndAfterCSVPublication(t *testing.T)
 	}
 }
 
+func TestPublicAlertMidpointOnlyWarmupUsesEveryPeriod(t *testing.T) {
+	m := sourceEnrichmentManager(t, false)
+	plans := map[string]publicAlertPlan{
+		"h1": {Fields: []string{"senkou_midpoint_9_3_5"}, Extra: 2},
+		"d1": {Fields: []string{"senkou_midpoint_2_8_3"}, Extra: 3},
+		"w1": {Fields: []string{"senkou_midpoint_2_3_7"}, Extra: 4},
+	}
+	worker, prepared, err := startPublicAlertWorker(context.Background(), m.runtime, plans)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer worker.close()
+	for period, plan := range prepared {
+		if plan.Bars != 11 {
+			t.Fatalf("%s midpoint omitted a period or rule history: %+v", period, plan)
+		}
+	}
+}
+
 func TestPublicAlertWarmupSupportsEveryReviewedIndicator(t *testing.T) {
 	m := sourceEnrichmentManager(t, false)
 	plans := map[string]publicAlertPlan{}
@@ -470,7 +489,7 @@ func TestPublicAlertWarmupSupportsEveryReviewedIndicator(t *testing.T) {
 		case "stochastic":
 			fields = []string{"stochastic_k_14_3_3", "stochastic_d_14_3_3"}
 		case "ichimoku":
-			fields = []string{"tenkan_9", "kijun_26", "senkou_a_9_26", "senkou_b_52"}
+			fields = []string{"tenkan_9", "kijun_26", "senkou_a_9_26", "senkou_b_52", "senkou_midpoint_9_26_52"}
 		}
 		plans[indicator.ID] = publicAlertPlan{Fields: fields, Extra: 1}
 	}

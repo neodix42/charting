@@ -85,6 +85,25 @@ describe('Analysis draft persistence',()=>{
 });
 
 describe('Analysis field selection and validation',()=>{
+ it('identifies every Ichimoku component and its periods in the readout and condition menu',()=>{
+  expect(analysisFieldLabel('tenkan_9')).toBe('Tenkan (9)');
+  expect(analysisFieldLabel('kijun_26')).toBe('Kijun (26)');
+  expect(analysisFieldLabel('senkou_a_9_26')).toBe('Span A (9, 26)');
+  expect(analysisFieldLabel('h4:senkou_b_52[offset 2]')).toBe('Span B (52) · h4 [offset 2]');
+ });
+ it('labels cloud midpoint as a price overlay with all three parameters and explains missing enrichment',()=>{
+  const field='senkou_midpoint_9_26_52';
+  expect(analysisFieldGroup(field)).toBe('Ichimoku');
+  expect(analysisFieldLabel(field)).toBe('Ichimoku cloud midpoint (9, 26, 52)');
+  expect(analysisFieldLabel(`h4:${field}[offset 1]`)).toBe('Ichimoku cloud midpoint (9, 26, 52) · h4 [offset 1]');
+  expect(analysisPriceOverlay(field)).toBe(true);
+  const catalog:AnalysisCatalog={directory:'isolated',fields:['close'],timeframes:['d1'],categories:['Forex'],files:[{id:'one',name:'one',symbol:'eurusd',timeframe:'d1',category:'Forex',fields:['close'],bytes:10}]};
+  const message=analysisEnrichmentMessage(fieldOperand(field),catalog,{period:'d1'});
+  expect(message).toContain('Ichimoku cloud with Tenkan 9, Kijun 26, Span B 52');
+  expect(message).toContain('Refresh fields');
+  catalog.files[0].fields.push(field);
+  expect(analysisEnrichmentMessage(fieldOperand(field),catalog,{period:'d1'})).toBe('');
+ });
  it('distinguishes rolling Low / High from single-bar OHLC and preserves timeframe qualifiers',()=>{
   expect(analysisRollingField('low')).toBeNull();expect(analysisRollingField('high')).toBeNull();expect(analysisRollingField('rsi_10')).toBeNull();
   expect(analysisRollingField('low_10')).toEqual({family:'low',period:10});expect(analysisRollingField('HIGH_2000')).toEqual({family:'high',period:2000});

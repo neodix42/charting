@@ -26,6 +26,18 @@ const transport=fetcher=>({...api,BufferFetcher:class extends api.BufferFetcher{
   constructor(options){super({...options,fetcherFn:fetcher});}
 }});
 
+test('midpoint alone restores all custom Ichimoku periods and refreshes causal values',async t=>{
+  const original=csv([row(start,10)]),request={...await fixture(t,original),requiredFields:['senkou_midpoint_4_2_3']};
+  const recipes=await recipesFor(header,[],request.requiredFields,'d1');
+  assert.deepEqual(recipes,[{indicator:'ichimoku',parameters:{conversion:4,base:2,spanB:3},source:'close'}]);
+  await refresh(request,{now:start+6*day,emit:()=>{},download:async input=>{
+    await fs.writeFile(input.output,csv(Array.from({length:6},(_,index)=>row(start+index*day,10+index*10))));
+  }});
+  const actual=await read(request.output);
+  assert.deepEqual(actual.map(value=>value.senkou_midpoint_4_2_3),['','','','30','40','50']);
+  assert.equal(await fs.readFile(request.input,'utf8'),original);
+});
+
 test('first refresh repairs an internal hole, revises overlap and enriches all appended rows using real public library decoding',async t=>{
   const original=`${header.join(',')},sma_2\n${row(start,10).join(',')},\n${row(start+2*day,50).join(',')},30\n`;
   const request=await fixture(t,original),events=[];

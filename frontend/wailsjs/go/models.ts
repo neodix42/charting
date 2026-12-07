@@ -1518,6 +1518,27 @@ export namespace screener {
 	    }
 	}
 
+	export class AnalysisIchimokuCloud {
+	    conversion: string;
+	    base: string;
+	    spanA: string;
+	    spanB: string;
+	    midpoint: string;
+
+	    static createFrom(source: any = {}) {
+	        return new AnalysisIchimokuCloud(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.conversion = source["conversion"];
+	        this.base = source["base"];
+	        this.spanA = source["spanA"];
+	        this.spanB = source["spanB"];
+	        this.midpoint = source["midpoint"];
+	    }
+	}
+
 	export class AnalysisChart {
 	    resultId: string;
 	    name: string;
@@ -1531,6 +1552,7 @@ export namespace screener {
 	    startIndex: number;
 	    fields: string[];
 	    bars: AnalysisBar[];
+	    ichimoku?: AnalysisIchimokuCloud[];
 	    profitableMatches?: AnalysisProfitableMatch[];
 	    trade?: AnalysisTradeLevels;
 	    tradeExecution?: AnalysisTradeExecution;
@@ -1557,6 +1579,7 @@ export namespace screener {
 	        this.startIndex = source["startIndex"];
 	        this.fields = source["fields"];
 	        this.bars = this.convertValues(source["bars"], AnalysisBar);
+	        this.ichimoku = this.convertValues(source["ichimoku"], AnalysisIchimokuCloud);
 	        this.profitableMatches = this.convertValues(source["profitableMatches"], AnalysisProfitableMatch);
 	        this.trade = this.convertValues(source["trade"], AnalysisTradeLevels);
 	        this.tradeExecution = this.convertValues(source["tradeExecution"], AnalysisTradeExecution);

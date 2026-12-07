@@ -1,6 +1,6 @@
 import {calculatedLabel,isCalculatedSymbol} from '../workspace/syntheticInstruments';
 import {useEffect,useRef,useState} from 'react';
-import {CandlestickSeries,HistogramSeries,LineSeries,LineType,createChart,createSeriesMarkers,type AutoscaleInfoProvider,type IChartApi,type MouseEventHandler,type Time,type UTCTimestamp} from 'lightweight-charts';
+import {CandlestickSeries,HistogramSeries,LineSeries,LineStyle,LineType,createChart,createSeriesMarkers,type AutoscaleInfoProvider,type IChartApi,type ISeriesApi,type MouseEventHandler,type Time,type UTCTimestamp} from 'lightweight-charts';
 import {isCalendarRange} from '../../../screener-runtime/calendar-ranges.mjs';
 import type {AnalysisBar,AnalysisChart,AnalysisResult,ScreenerAnalysisBackend} from '../workspace/screenerAnalysis';
 import {analysisDate,analysisFieldGroup,analysisFieldLabel,analysisPriceOverlay} from '../workspace/screenerAnalysis';
@@ -9,10 +9,12 @@ import {chartFontSize,useAppearanceFontSize} from '../workspace/appearance';
 import {getThemePalette} from '../workspace/themes';
 import {chartThemeOptions} from '../charts/theme';
 import {analysisEntryLabel,analysisExitLabels,analysisMatchMarkers,analysisTradeExecutionDetails} from '../charts/analysisMarkers';
+import {attachAnalysisClouds} from '../charts/analysisClouds';
 
 export interface AnalysisSelection {result:AnalysisResult;offset:number;occurrence:number}
 export const analysisChartResources={charts:0,observers:0,listeners:0};
 const rawFields=new Set(['timestamp','open','high','low','close','price','bidprice','askprice']);
+const priceFields=['open','high','low','close','price','bidprice','askprice'];
 const colors=['#e7ad51','#68b8f7','#b58bea','#f18b7b','#53c6b0','#dfb57f','#9dbc69','#dc8ec3'];
 const value=(row:AnalysisBar,field:string)=>Object.entries(row.values).find(([key])=>key.toLowerCase()===field.toLowerCase())?.[1];
 const price=(row:AnalysisBar)=>value(row,'close')??value(row,'price')??value(row,'bidprice')??value(row,'askprice');
@@ -28,6 +30,10 @@ export function AnalysisPlot({data,heightScale=1}:{data:AnalysisChart;heightScal
  const height=Math.round(Math.max(420,290+groups.length*115)*heightScale);
  const signature=selected.join('|');
  const row=hover??data.bars.find(bar=>bar.index===data.matchIndex)??data.bars.find(bar=>bar.time===data.matchTime);
+ const readoutFields=[...data.fields].filter(field=>field.toLowerCase()!=='timestamp').sort((a,b)=>{
+  const left=priceFields.indexOf(a.toLowerCase()),right=priceFields.indexOf(b.toLowerCase());
+  return left<0?right<0?0:1:right<0?-1:left-right;
+ });
  const duplicates=new Set(data.bars.map(bar=>bar.time)).size!==data.bars.length;
  const entryLabel=analysisEntryLabel(data);
  const exitLabels=analysisExitLabels(data);
@@ -48,6 +54,7 @@ export function AnalysisPlot({data,heightScale=1}:{data:AnalysisChart;heightScal
   const chart=createChart(host.current,{...themeOptions,width:Math.max(300,host.current.clientWidth),height,layout:{...themeOptions.layout,fontFamily:'Inter, Ubuntu, system-ui, sans-serif',fontSize:chartFontSize(10,fontSize),attributionLogo:true},timeScale:{...themeOptions.timeScale,timeVisible:true,secondsVisible:data.timeframe==='tick'||data.timeframe==='s1',rightOffset:3}});
   chartRef.current=chart;analysisChartResources.charts++;
   let markers:ReturnType<typeof createSeriesMarkers<Time>>|undefined;
+  let detachClouds:()=>void=()=>{};
   let zoomFrame:number|undefined;
   let observer:ResizeObserver|undefined,resize:()=>void=()=>{},crosshair:MouseEventHandler<Time>|undefined,windowResize=false;
   try{
@@ -64,6 +71,7 @@ export function AnalysisPlot({data,heightScale=1}:{data:AnalysisChart;heightScal
    const matchMarker=(color:string)=>analysisMatchMarkers(data,color);
    markers=createSeriesMarkers(main,matchMarker(palette.accent));
    const panes=new Map<string,number>();
+   const lines=new Map<string,ISeriesApi<'Line'>>();
    const histograms:{series:ReturnType<typeof chart.addSeries<'Histogram'>>;field:string}[]=[];
    const histogramData=(field:string,theme:string)=>{
     const colors=getThemePalette(theme);
@@ -81,9 +89,10 @@ export function AnalysisPlot({data,heightScale=1}:{data:AnalysisChart;heightScal
     if(/volume(?:\[|$)|histogram/i.test(field)){
      const series=chart.addSeries(HistogramSeries,options,pane);series.setData(histogramData(field,document.documentElement.dataset.theme??'light'));histograms.push({series,field});
     }else{
-     const series=chart.addSeries(LineSeries,{...options,lineWidth:1,...(isCalendarRange(field)?{lineType:LineType.WithSteps}:{})},pane);series.setData(ordered.map(bar=>{const number=value(bar,field);return Number.isFinite(number)?{...timed(bar),value:number!}:timed(bar);}));
+     const series=chart.addSeries(LineSeries,{...options,lineWidth:1,...(isCalendarRange(field)?{lineType:LineType.WithSteps}:{}),...(/senkou_midpoint_/i.test(field)?{lineStyle:LineStyle.Dashed}:{})},pane);series.setData(ordered.map(bar=>{const number=value(bar,field);return Number.isFinite(number)?{...timed(bar),value:number!}:timed(bar);}));lines.set(field.toLowerCase(),series);
     }
    });
+   detachClouds=attachAnalysisClouds(data,ordered,lines);
    applyTheme.current=theme=>{
     const colors=getThemePalette(theme),range=chart.timeScale().getVisibleLogicalRange();
     chart.applyOptions(chartThemeOptions(colors));
@@ -117,13 +126,13 @@ export function AnalysisPlot({data,heightScale=1}:{data:AnalysisChart;heightScal
    if(observer){observer.disconnect();analysisChartResources.observers--;}
    else if(windowResize){window.removeEventListener('resize',resize);analysisChartResources.listeners--;}
    if(crosshair){chart.unsubscribeCrosshairMove(crosshair);analysisChartResources.listeners--;}
-   applyTheme.current=()=>{};markers?.detach();chart.remove();chartRef.current=null;analysisChartResources.charts--;
+   applyTheme.current=()=>{};detachClouds();markers?.detach();chart.remove();chartRef.current=null;analysisChartResources.charts--;
   };
  },[data,signature,height]);
  useEffect(()=>{applyTheme.current(theme);},[theme,data,signature,height]);
  useEffect(()=>{chartRef.current?.applyOptions({layout:{fontSize:chartFontSize(10,fontSize)}});},[fontSize]);
  return <>
-  <div className="analysis-chart-readout" aria-label="Match bar values"><strong>{hover?'Hovered bar':'Signal bar'}: {analysisDate(row?.time??data.matchTime)}</strong>{row&&Object.entries(row.values).filter(([field])=>rawFields.has(field.toLowerCase())&&field.toLowerCase()!=='timestamp').map(([field,number])=><span key={field}>{analysisFieldLabel(field)} <b>{format(number)}</b></span>)}</div>
+  <div className="analysis-chart-readout" aria-label="Match bar values"><strong>{hover?'Hovered bar':'Signal bar'}: {analysisDate(row?.time??data.matchTime)}</strong>{readoutFields.map(field=><span key={field} data-field={field}>{analysisFieldLabel(field)} <b>{format(row?value(row,field):undefined)}</b></span>)}</div>
   {!!executionDetails.length&&<div className="analysis-chart-note analysis-trade-execution" aria-label="Selected trade timing and outcome"><dl>{executionDetails.map(({label,value})=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><p>The arrow marks the signal bar; entry uses the next available bar’s open. Times identify UTC bars, not the exact intrabar exit time.</p></div>}
   {chartError&&<p className="analysis-error" role="alert">{chartError}</p>}
   <div className="analysis-plot-scroll"><div className="analysis-plot" data-testid="analysis-chart" data-chart-font-size={chartFontSize(10,fontSize)} data-pane-count={groups.length+1} data-indicator-count={selected.length} style={{height}} ref={host}/></div>

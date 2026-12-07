@@ -1336,7 +1336,7 @@ async function required(recipe,fields,period){
  if(isCalendarRange(id)){const step={s1:1,m1:60,m5:300,m15:900,m30:1800,h1:3600,h4:14400}[period];return Math.ceil((id.includes('week')?7:1)*(calendarRangeOffset(id)+1)*86400/step)+1;}
  if(['weekday','hour'].includes(id))return 1;
  if(['low','high','tenkan','kijun'].includes(id))return p.period;
- if(id==='ichimoku')return Math.max(...fields.map(f=>f.startsWith('tenkan_')?p.conversion:f.startsWith('kijun_')?p.base:f.startsWith('senkou_a_')?Math.max(p.conversion,p.base):f.startsWith('senkou_b_')?p.spanB:1));
+ if(id==='ichimoku')return Math.max(...fields.map(f=>f.startsWith('tenkan_')?p.conversion:f.startsWith('kijun_')?p.base:f.startsWith('senkou_a_')?Math.max(p.conversion,p.base):f.startsWith('senkou_b_')?p.spanB:f.startsWith('senkou_midpoint_')?Math.max(p.conversion,p.base,p.spanB):1));
  if(id==='macd')return p.slow+(fields.some(f=>/^macd_(signal|histogram)_/.test(f))?p.signal-1:0);
  const simple={sma:'SMA',ema:'EMA',wma:'WMA',wsma:'WSMA',rma:'RMA',dema:'DEMA',tema:'TEMA',trima:'TRIMA',zlema:'ZLEMA',hma:'HMA',kama:'KAMA',rsi:'RSI',roc:'ROC',mom:'MOM',cci:'CCI',adx:'ADX',adxr:'ADXR',dx:'DX',atr:'ATR',obv:'OBV',vwma:'VWMA',mfi:'MFI',cmf:'CMF',force:'ForceIndex',stochrsi:'StochasticRSI'};
  let indicator;

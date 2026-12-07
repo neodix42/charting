@@ -1,4 +1,21 @@
-# Implementation status — updated 2026-12-06
+# Implementation status — updated 2026-12-07
+
+
+## Match Inspection cloud, condition midpoint and complete hover values — 2026-12-07
+
+Match Inspection now supplies conversion, base, span A, span B and a dashed midpoint whenever an applied condition uses any Ichimoku component. It fills the paired spans with the existing green/red cloud primitive, breaks fills across unavailable values and releases primitives when hidden or navigated. Components absent from the CSV use actual indexed OHLC prehistory, including closed native companion bars; sparse companion reads retain only requested values. Explicit CSV values and warm-up blanks remain authoritative. Inspection uses the same causal, unshifted calculation rows as condition evaluation. A unique matching configuration supplies unspecified periods when available; ambiguous component-only fields retain conventional defaults. Ordinary workspace Ichimoku projection is unchanged.
+
+Enrichment now writes `senkou_midpoint_C_B_S`; refresh and public alert preparation recover its complete recipe and longest-input warm-up. Analysis exposes matching legacy A/B midpoints virtually without rewriting files, preserving explicit columns, missing values, duplicate-content identity and the 512-field bound. The default midpoint is selectable before enrichment with exact missing-field guidance. Custom configurations appear in the catalog. Top hover values show OHLC first, followed by all indicator outputs and qualified offset/window operands; names identify components and periods, unavailable values show a dash, hidden plots retain values, and the row wraps whole items. Same-timeframe offset/window inputs are now included alongside companion fields. APP_README and D251 describe these semantics.
+
+Validation completed:
+
+- `bash tools/preflight.sh`; the default shell lacks native pkg-config entries, but the existing project-local SDK works through `scripts/common.sh` (GTK 3.24.52 / WebKitGTK 2.52.6). No tools or system packages were installed.
+- `go test ./internal/screener` and `go test -race ./internal/screener` pass; new regressions exercise legacy midpoint evaluation/source preservation, every used cloud component, native prehistory/warm-up, uppercase fields, companion closure, sparse reads and qualified input values.
+- `cd screener-runtime && npm test`: **214 tests pass**. Frontend `npm run test`: **425 tests pass** in 49 files. Frontend typecheck and ESLint pass.
+- `npm run test:e2e -- analysis-inspection-indicators.spec.ts screener-analysis.spec.ts analysis-rolling-range.spec.ts screener-enrichment.spec.ts`: **69 of 70 passed initially**. The remaining test used a text selector that became ambiguous because the requested indicator readout now repeats the legend label; scoped it to the legend and reran that exact case successfully. The three new browser cases also passed independently. Actual cloud fill pixels, distinct hovered-row values, wrapping, saved midpoint rules, toggles, navigation and zero residual resources are covered. Production frontend builds run by Playwright pass, with the existing large-chunk warning.
+- Native production compilation passes: `source scripts/common.sh; require_native; run_native_go build -tags 'production webkit2_41' -o .tools/verification/match-inspection/cryptodesk .`. `git diff --check` passes.
+
+Evidence: `.tools/verification/match-inspection/cloud.png` (visually inspected), `browser-regressions-initial.json` and `browser-selector-rerun.json`. Browser tests use explicit fixtures and isolated state. Native desktop interaction, live provider scans and installed-app deployment were not performed; the running/installed application and user data were preserved. Rebuild/install and fully restart the desktop app to load these changes.
 
 ## Ichimoku midpoint delivery to the installed application — 2026-12-06
 

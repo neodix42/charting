@@ -219,6 +219,11 @@ func indexAnalysisCSV(ctx context.Context, directory, name, output string, progr
 	if !exists {
 		return nil, errors.New("analysis CSV requires a timestamp field")
 	}
+	midpoints := analysisMidpoints(headers)
+	for _, midpoint := range midpoints {
+		positions[midpoint.name] = len(headers)
+		headers = append(headers, midpoint.name)
+	}
 	fieldNames := make([]string, 0, len(positions))
 	for field := range positions {
 		fieldNames = append(fieldNames, field)
@@ -292,6 +297,15 @@ func indexAnalysisCSV(ctx context.Context, directory, name, output string, progr
 				}
 			}
 			binary.LittleEndian.PutUint64(record[8+i*8:], math.Float64bits(value))
+		}
+		for _, midpoint := range midpoints {
+			a := math.Float64frombits(binary.LittleEndian.Uint64(record[8+midpoint.a*8:]))
+			b := math.Float64frombits(binary.LittleEndian.Uint64(record[8+midpoint.b*8:]))
+			value := (a + b) / 2
+			if math.IsInf(value, 0) {
+				value = a/2 + b/2
+			}
+			binary.LittleEndian.PutUint64(record[8+positions[midpoint.name]*8:], math.Float64bits(value))
 		}
 		readValue := func(key string) (float64, bool) {
 			i, exists := positions[key]

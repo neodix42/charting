@@ -12,7 +12,7 @@ const emptyFields:string[]=[];
 const fieldMenus=new WeakMap<string[],{known:ReadonlySet<string>;options:ReactNode}>();
 function fieldMenu(fields:string[]){
  let menu=fieldMenus.get(fields);if(menu)return menu;
- const available=[...new Set(['price','close','low_10','high_10',...Object.keys(calendarRangeNames),...fields])];
+ const available=[...new Set(['price','close','low_10','high_10','senkou_midpoint_9_26_52',...Object.keys(calendarRangeNames),...fields])];
  menu={known:new Set(available),options:analysisFieldGroups(available).map(([group,items])=><optgroup key={group} label={group}>{items.map(field=><option key={field} value={field}>{analysisFieldLabel(field)}</option>)}</optgroup>)};
  fieldMenus.set(fields,menu);return menu;
 }

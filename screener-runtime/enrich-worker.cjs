@@ -131,6 +131,11 @@ async function calculator(request, headers, timeframe=request.timeframe) {
       add(cloud(p.base), [`kijun_${p.base}`], value => [value?.base]);
       add(new api.IchimokuCloud({conversionInterval:p.conversion,baseInterval:p.base,spanBInterval:Math.max(p.conversion,p.base)}), [`senkou_a_${p.conversion}_${p.base}`], value => [value?.spanA]);
       add(cloud(p.spanB), [`senkou_b_${p.spanB}`], value => [value?.spanB]);
+      add(new api.IchimokuCloud({conversionInterval:p.conversion,baseInterval:p.base,spanBInterval:p.spanB}), [`senkou_midpoint_${p.conversion}_${p.base}_${p.spanB}`], value => {
+        if(!value)return [undefined];
+        const sum=value.spanA+value.spanB;
+        return [Number.isFinite(sum)?sum/2:value.spanA/2+value.spanB/2];
+      });
       break;
     default: throw new Error('Indicator constructor has not been integrated.');
   }

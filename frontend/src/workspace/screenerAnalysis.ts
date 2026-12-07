@@ -21,7 +21,8 @@ export interface AnalysisResult {synthetic?:boolean;provenance?:SyntheticProvena
 export interface AnalysisInfo {dataSource?:ScreenerDataSource;active:boolean;phase:'idle'|'indexing'|'scanning'|'completed'|'cancelled';total:number;completed:number;failed:number;currentFile:string;progress:number;rows:number;totalMatches:number;matchedFiles:number;results:AnalysisResult[];offset:number;limit:number;totalResults:number;error?:string;tradeSimulation?:AnalysisTradeSimulation|null;profitabilityFilter?:number}
 export interface AnalysisBar {index:number;time:number;values:Record<string,number>}
 export interface AnalysisTradeExecution {entryTime:number;outcome:'takeProfit'|'stopLoss'|'expired'|'insufficientData'|'unavailable';exitTime?:number}
-export interface AnalysisChart {synthetic?:boolean;provenance?:SyntheticProvenance;simulationBasis?:string;resultId:string;name:string;symbol:string;timeframe:string;occurrence:number;totalMatches:number;matchTime:number;matchIndex:number;startIndex:number;fields:string[];bars:AnalysisBar[];direction?:'long'|'short';profitableMatches?:Array<{index:number;time:number}>;trade?:{entry:number;stopLoss:number;takeProfit:number};signal?:{entry:number;stopLoss?:number;takeProfit?:number};tradeExecution?:AnalysisTradeExecution}
+export interface AnalysisIchimokuCloud {conversion:string;base:string;spanA:string;spanB:string;midpoint:string}
+export interface AnalysisChart {synthetic?:boolean;provenance?:SyntheticProvenance;simulationBasis?:string;resultId:string;name:string;symbol:string;timeframe:string;occurrence:number;totalMatches:number;matchTime:number;matchIndex:number;startIndex:number;fields:string[];bars:AnalysisBar[];direction?:'long'|'short';profitableMatches?:Array<{index:number;time:number}>;trade?:{entry:number;stopLoss:number;takeProfit:number};signal?:{entry:number;stopLoss?:number;takeProfit?:number};tradeExecution?:AnalysisTradeExecution;ichimoku?:AnalysisIchimokuCloud[]}
 export interface ScreenerAnalysisBackend {
  GetScreenerAnalysisCatalog():Promise<AnalysisCatalog>;
  GetScreenerAnalysisCatalogForSource(source:ScreenerDataSource):Promise<AnalysisCatalog>;
@@ -71,13 +72,14 @@ export type AnalysisFieldScope=Pick<AnalysisRequest,'period'|'categories'>;
 export function analysisEnrichmentMessage(operand:AnalysisOperand,catalog:AnalysisCatalog|null,scope:AnalysisFieldScope={}){
  const rolling=operand.kind==='field'?analysisRollingField(operand.field??''):null;
  const range=operand.kind==='field'&&isCalendarRange(operand.field??'');
- if(!catalog||!rolling&&!range||rolling&&(!Number.isInteger(rolling.period)||rolling.period<1||rolling.period>2000))return'';
+ const midpoint=operand.kind==='field'?/^senkou_midpoint_(\d+)_(\d+)_(\d+)$/i.exec(operand.field??''):null;
+ if(!catalog||!rolling&&!range&&!midpoint||rolling&&(!Number.isInteger(rolling.period)||rolling.period<1||rolling.period>2000))return'';
  const timeframe=operand.timeframe&&operand.timeframe!=='same'?operand.timeframe:scope.period==='all'?'':scope.period;
  const source=catalog.dataSource||'dukascopy',sourceName=source==='hyperliquid'?'Hyperliquid':'Dukascopy',categories=scope.categories?new Set(scope.categories):null;
  const files=catalog.files.filter(file=>(file.dataSource||'dukascopy')===source&&(!categories||categories.has(file.category||'Other'))&&(!timeframe||file.timeframe===timeframe));
  const missing=files.filter(file=>!file.fields.some(field=>field.toLowerCase()===operand.field?.toLowerCase())).length;
  if(files.length&&!missing)return'';
- const indicator=rolling?`${rolling.family==='low'?'Low':'High'} with Period ${rolling.period}`:analysisFieldLabel(operand.field!),unavailable=files.length?`is missing from ${missing} of ${files.length} selected ${sourceName}${timeframe?` ${timeframe}`:''} files`:`is not available in downloaded ${sourceName}${timeframe?` ${timeframe}`:''} files`;
+ const indicator=rolling?`${rolling.family==='low'?'Low':'High'} with Period ${rolling.period}`:midpoint?`Ichimoku cloud with Tenkan ${midpoint[1]}, Kijun ${midpoint[2]}, Span B ${midpoint[3]}`:analysisFieldLabel(operand.field!),unavailable=files.length?`is missing from ${missing} of ${files.length} selected ${sourceName}${timeframe?` ${timeframe}`:''} files`:`is not available in downloaded ${sourceName}${timeframe?` ${timeframe}`:''} files`;
  return `${analysisFieldLabel(operand.field!)} (${operand.field}) ${unavailable}. Open Screener → Enrichment, add ${indicator}, enrich those files, then click Refresh fields.${range?' Day/week ranges require intraday candle periods below D1.':''}`;
 }
 function fieldParts(field:string){const [qualified,qualifiers='']=field.split(/(?=\[)/,2),colon=qualified.indexOf(':');return{base:(colon<0?qualified:qualified.slice(colon+1)).trim(),timeframe:colon<0?'':qualified.slice(0,colon),qualifiers:field.includes('[')?field.slice(field.indexOf('[')):qualifiers};}
@@ -85,6 +87,9 @@ export function analysisFieldGroup(field:string){const {base,timeframe}=fieldPar
 export function analysisFieldLabel(field:string){
  const {base,timeframe,qualifiers}=fieldParts(field),key=base.toLowerCase(),suffix=`${timeframe?` · ${timeframe}`:''}${qualifiers?` ${qualifiers}`:''}`;if(fieldNames[key])return fieldNames[key]+suffix;
  const rolling=analysisRollingField(key);if(rolling)return`${rolling.family==='low'?'Low':'High'} (last ${rolling.period} bars)${suffix}`;
+ const midpoint=/^senkou_midpoint_(\d+)_(\d+)_(\d+)$/.exec(key);if(midpoint)return`Ichimoku cloud midpoint (${midpoint.slice(1).join(', ')})${suffix}`;
+ const cloudLine=/^(tenkan|kijun|senkou_a|senkou_b)_(\d+(?:_\d+)*)$/.exec(key);
+ if(cloudLine)return`${({tenkan:'Tenkan',kijun:'Kijun',senkou_a:'Span A',senkou_b:'Span B'} as Record<string,string>)[cloudLine[1]]} (${cloudLine[2].split('_').join(', ')})${suffix}`;
  const parts=key.split('_'),family=parts.shift()!,parameters=parts.filter(part=>/^\d+(?:\.\d+)?$/.test(part)),component=parts.filter(part=>!/^\d+(?:\.\d+)?$/.test(part)).map(part=>part.charAt(0).toUpperCase()+part.slice(1)).join(' ');
  return `${component||families[family]||family.toUpperCase()}${parameters.length?` (${parameters.join(', ')})`:''}${suffix}`;
 }
