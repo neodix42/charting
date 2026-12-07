@@ -520,6 +520,8 @@ Click a result to open its match chart. Candles (or tick price), available enric
 
 When an applied condition uses any Ichimoku field, **Match Inspection** adds the complete conversion/base/span A/span B/midpoint overlay and fills the cloud green or red. Missing components use real source OHLC history and the selected periods. A component that does not identify every period uses a unique matching cloud configuration when available; otherwise, the unspecified periods use the usual 9/26/52 defaults. Inspection spans remain on their causal calculation rows to align with evaluated conditions; they are not displaced into future rows. The top hover readout shows OHLC first, followed by every available indicator output with its parameters and qualified input fields. Values follow the hovered bar, show **—** during warm-up or missing data, and remain readable when a plot is hidden. Items share a row and wrap as needed. Leaving the chart restores the signal-bar values.
 
+Hover an indicator's dot on the vertical crosshair to show its exact entry in the bottom **Enriched indicators and volume** list in **bold**, including its value. Moving between dots identifies the corresponding series, including indicators in lower panes. Moving into empty space or off the chart clears the highlight.
+
 `scripts/smoke-screener-analysis-refresh.sh` checks real desktop refresh, indicator replay, rule evaluation, chart navigation and restart restoration in an isolated profile.
 
 ### Live Alerts

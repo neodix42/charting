@@ -15,3 +15,5 @@
 .analysis-saved-list button.analysis-condition-loaded{background:var(--accent-soft,var(--bg));border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}.analysis-save-actions{display:flex;gap:8px;flex-wrap:wrap}.analysis-save-actions>button{flex:1 1 auto;width:auto;font-size:.8rem;white-space:normal}.analysis-profitability-help{margin:0 20px 14px;color:var(--muted);font-size:.8rem;line-height:1.5}
 
 .analysis-period .analysis-daily-signal-toggle{flex-direction:row;align-items:center;gap:8px;min-height:34px;color:var(--text);cursor:pointer}.analysis-daily-signal-toggle input{width:16px;height:16px;min-height:0;margin:0;accent-color:var(--accent)}
+
+.analysis-chart-fields label.analysis-field-highlighted>span,.analysis-chart-fields label.analysis-field-highlighted>b{font-weight:700}

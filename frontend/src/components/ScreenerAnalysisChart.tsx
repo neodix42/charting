@@ -10,6 +10,7 @@ import {getThemePalette} from '../workspace/themes';
 import {chartThemeOptions} from '../charts/theme';
 import {analysisEntryLabel,analysisExitLabels,analysisMatchMarkers,analysisTradeExecutionDetails} from '../charts/analysisMarkers';
 import {attachAnalysisClouds} from '../charts/analysisClouds';
+import {analysisIndicatorAtPointer,type AnalysisHoverTarget} from '../charts/analysisIndicatorHover';
 
 export interface AnalysisSelection {result:AnalysisResult;offset:number;occurrence:number}
 export const analysisChartResources={charts:0,observers:0,listeners:0};
@@ -24,7 +25,7 @@ const format=(number:number|undefined)=>number===undefined?'—':number.toLocale
 // exact plot, including candles, indicator panes, price labels and match markers.
 export function AnalysisPlot({data,heightScale=1}:{data:AnalysisChart;heightScale?:number}){
  const fontSize=useAppearanceFontSize(),[theme,setTheme]=useState(()=>document.documentElement.dataset.theme??'light'),chartRef=useRef<IChartApi|null>(null),applyTheme=useRef<(theme:string)=>void>(()=>{});
- const host=useRef<HTMLDivElement>(null),[shown,setShown]=useState<string[]>(()=>data.fields.filter(field=>!rawFields.has(field.toLowerCase()))),[hover,setHover]=useState<AnalysisBar|null>(null),[chartError,setChartError]=useState('');
+ const host=useRef<HTMLDivElement>(null),[shown,setShown]=useState<string[]>(()=>data.fields.filter(field=>!rawFields.has(field.toLowerCase()))),[hover,setHover]=useState<AnalysisBar|null>(null),[hoveredField,setHoveredField]=useState<string|null>(null),[chartError,setChartError]=useState('');
  const plotFields=data.fields.filter(field=>!rawFields.has(field.toLowerCase())),selected=shown.filter(field=>plotFields.includes(field));
  const groups=[...new Set(selected.filter(field=>!analysisPriceOverlay(field)).map(analysisFieldGroup))];
  const height=Math.round(Math.max(420,290+groups.length*115)*heightScale);
@@ -46,6 +47,7 @@ export function AnalysisPlot({data,heightScale=1}:{data:AnalysisChart;heightScal
  useEffect(()=>{
   if(!host.current)return;
   setChartError('');
+  setHoveredField(null);
   const palette=getThemePalette(document.documentElement.dataset.theme??'light'),themeOptions=chartThemeOptions(palette);
   const ordered=[...new Map(data.bars.map(bar=>[bar.time,bar])).values()].sort((a,b)=>a.time-b.time);
   const timed=(bar:AnalysisBar)=>({time:bar.time/1000 as UTCTimestamp});
@@ -72,6 +74,7 @@ export function AnalysisPlot({data,heightScale=1}:{data:AnalysisChart;heightScal
    markers=createSeriesMarkers(main,matchMarker(palette.accent));
    const panes=new Map<string,number>();
    const lines=new Map<string,ISeriesApi<'Line'>>();
+   const hoverTargets:AnalysisHoverTarget[]=[];
    const histograms:{series:ReturnType<typeof chart.addSeries<'Histogram'>>;field:string}[]=[];
    const histogramData=(field:string,theme:string)=>{
     const colors=getThemePalette(theme);
@@ -89,7 +92,7 @@ export function AnalysisPlot({data,heightScale=1}:{data:AnalysisChart;heightScal
     if(/volume(?:\[|$)|histogram/i.test(field)){
      const series=chart.addSeries(HistogramSeries,options,pane);series.setData(histogramData(field,document.documentElement.dataset.theme??'light'));histograms.push({series,field});
     }else{
-     const series=chart.addSeries(LineSeries,{...options,lineWidth:1,...(isCalendarRange(field)?{lineType:LineType.WithSteps}:{}),...(/senkou_midpoint_/i.test(field)?{lineStyle:LineStyle.Dashed}:{})},pane);series.setData(ordered.map(bar=>{const number=value(bar,field);return Number.isFinite(number)?{...timed(bar),value:number!}:timed(bar);}));lines.set(field.toLowerCase(),series);
+     const series=chart.addSeries(LineSeries,{...options,lineWidth:1,...(isCalendarRange(field)?{lineType:LineType.WithSteps}:{}),...(/senkou_midpoint_/i.test(field)?{lineStyle:LineStyle.Dashed}:{})},pane);series.setData(ordered.map(bar=>{const number=value(bar,field);return Number.isFinite(number)?{...timed(bar),value:number!}:timed(bar);}));lines.set(field.toLowerCase(),series);hoverTargets.push({field,series,pane});
     }
    });
    detachClouds=attachAnalysisClouds(data,ordered,lines);
@@ -115,7 +118,7 @@ export function AnalysisPlot({data,heightScale=1}:{data:AnalysisChart;heightScal
      if(host.current){host.current.dataset.fittedBarSpacing=String(fittedSpacing);host.current.dataset.initialBarSpacing=String(scale.options().barSpacing);}
     });
    });
-   crosshair=event=>{if(typeof event.time==='number')setHover(ordered.find(bar=>bar.time===Math.round(Number(event.time)*1000))??null);else setHover(null);};
+   crosshair=event=>{if(typeof event.time==='number')setHover(ordered.find(bar=>bar.time===Math.round(Number(event.time)*1000))??null);else setHover(null);setHoveredField(analysisIndicatorAtPointer(chart,event,hoverTargets));};
    chart.subscribeCrosshairMove(crosshair);analysisChartResources.listeners++;
    resize=()=>{if(host.current)chart.resize(Math.max(300,host.current.clientWidth),height);};
    if(typeof ResizeObserver!=='undefined'){observer=new ResizeObserver(resize);observer.observe(host.current);analysisChartResources.observers++;}
@@ -137,7 +140,7 @@ export function AnalysisPlot({data,heightScale=1}:{data:AnalysisChart;heightScal
   {chartError&&<p className="analysis-error" role="alert">{chartError}</p>}
   <div className="analysis-plot-scroll"><div className="analysis-plot" data-testid="analysis-chart" data-chart-font-size={chartFontSize(10,fontSize)} data-pane-count={groups.length+1} data-indicator-count={selected.length} style={{height}} ref={host}/></div>
   {duplicates&&<p className="analysis-chart-note">Each observation is evaluated. Ticks sharing an identical timestamp display their last price on the chart.</p>}
-  {!!plotFields.length&&<details className="analysis-chart-fields" open><summary>Enriched indicators and volume · {selected.length} displayed</summary><div>{plotFields.map((field,index)=><label key={field}><input type="checkbox" checked={shown.includes(field)} onChange={event=>setShown(current=>event.target.checked?[...current,field]:current.filter(value=>value!==field))}/><span style={{color:colors[index%colors.length]}}>{analysisFieldGroup(field)} · {analysisFieldLabel(field)}</span><b>{format(row?value(row,field):undefined)}</b></label>)}</div></details>}
+  {!!plotFields.length&&<details className="analysis-chart-fields" open><summary>Enriched indicators and volume · {selected.length} displayed</summary><div>{plotFields.map((field,index)=>{const highlighted=hoveredField===field&&selected.includes(field);return <label key={field} data-field={field} data-highlighted={highlighted} className={highlighted?'analysis-field-highlighted':undefined}><input type="checkbox" checked={shown.includes(field)} onChange={event=>setShown(current=>event.target.checked?[...current,field]:current.filter(value=>value!==field))}/><span style={{color:colors[index%colors.length]}}>{analysisFieldGroup(field)} · {analysisFieldLabel(field)}</span><b>{format(row?value(row,field):undefined)}</b></label>;})}</div></details>}
  </>;
 }
 
