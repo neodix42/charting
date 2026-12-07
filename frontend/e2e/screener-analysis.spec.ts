@@ -69,7 +69,7 @@ test('Analysis loads only when visible and exposes grouped enriched fields plus 
  await page.getByRole('tab',{name:'Screener',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Visual condition rows'})).toBeVisible();
  await expect(control(page,'Condition 1 left field').locator('optgroup[label="MACD"] option')).toContainText(['MACD (12, 26)','Histogram (12, 26, 9)']);
- await expect(control(page,'Condition 1 operator').locator('option')).toHaveCount(11);
+ await expect(control(page,'Condition 1 operator').locator('option')).toHaveCount(13);
  await expect(control(page,'Condition 1 left timeframe').locator('option')).toHaveText(['Same as file','d1','h4']);
  await expect(page.getByText('All rows must match (AND). Every closed bar in the selected downloaded CSV files is checked.',{exact:true})).toBeVisible();
  await expect.poll(()=>page.evaluate(()=>(window as any).__testLeases())).toBe(0);

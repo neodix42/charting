@@ -114,7 +114,7 @@ func liveAlertCalendarOperand(operand AnalysisOperand, weekday, hour int) (value
 
 func liveAlertCalendarComparison(condition AnalysisCondition, weekday, hour int) (matched, supported bool) {
 	switch condition.Operator {
-	case "above", "below", "equal", "between", "withinDistance":
+	case "above", "aboveOrEqual", "below", "belowOrEqual", "equal", "between", "withinDistance":
 	default:
 		return false, false
 	}
@@ -127,8 +127,12 @@ func liveAlertCalendarComparison(condition AnalysisCondition, weekday, hour int)
 	switch condition.Operator {
 	case "above":
 		return left > right, hasCalendar
+	case "aboveOrEqual":
+		return left >= right, hasCalendar
 	case "below":
 		return left < right, hasCalendar
+	case "belowOrEqual":
+		return left <= right, hasCalendar
 	case "equal":
 		return left == right, hasCalendar
 	case "between":

@@ -2,7 +2,7 @@ import {syntheticOnlyCategories} from './syntheticInstruments';
 import type {SyntheticProvenance,ScreenerDataSource} from '../types';
 import {calendarRangeNames,isCalendarRange,isIntradayPeriod} from '../../../screener-runtime/calendar-ranges.mjs';
 
-export type AnalysisOperator='above'|'below'|'equal'|'crossesAbove'|'crossesBelow'|'between'|'withinDistance'|'occurredWithin'|'remainedFor'|'highest'|'lowest';
+export type AnalysisOperator='above'|'aboveOrEqual'|'below'|'belowOrEqual'|'equal'|'crossesAbove'|'crossesBelow'|'between'|'withinDistance'|'occurredWithin'|'remainedFor'|'highest'|'lowest';
 export interface AnalysisOperand {kind:'field'|'number';field?:string;value?:number;timeframe?:string;offset?:number;aggregate?:'value'|'highest'|'lowest'|'';window?:number}
 export interface AnalysisCondition {id:string;operator:AnalysisOperator;comparison?:string;left:AnalysisOperand;right:AnalysisOperand;upper?:AnalysisOperand;distance?:AnalysisOperand;multiplier?:number;bars?:number}
 export type AnalysisTradeDirection='long'|'short';
@@ -54,7 +54,7 @@ export function changeSimulationDirection(value:AnalysisTradeSimulation,directio
  };
 }
 export const analysisOperators:Array<{id:AnalysisOperator;label:string}>=[
- {id:'above',label:'Is above'},{id:'below',label:'Is below'},{id:'equal',label:'Is equal'},
+ {id:'above',label:'Is above'},{id:'aboveOrEqual',label:'Is above or equal'},{id:'below',label:'Is below'},{id:'belowOrEqual',label:'Is below or equal'},{id:'equal',label:'Is equal'},
  {id:'crossesAbove',label:'Crosses above'},{id:'crossesBelow',label:'Crosses below'},
  {id:'between',label:'Is between'},{id:'withinDistance',label:'Is within a distance'},
  {id:'occurredWithin',label:'Occurred within'},{id:'remainedFor',label:'Remained true for'},

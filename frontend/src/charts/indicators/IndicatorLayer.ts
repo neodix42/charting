@@ -4,6 +4,7 @@ import {indicatorComponents,indicatorComponentVisible} from '../indicatorVisibil
 import {CloudPrimitive} from './CloudPrimitive';
 import {calendarRangeValues,ema,ichimoku,macd,sma,rollingExtrema,type IndicatorPoint,type MACDValues} from './math';
 import {calendarRangeNames,isCalendarRange} from '../../../../screener-runtime/calendar-ranges.mjs';
+import {indicatorOutputLabel,indicatorValueAt,type IndicatorOutput,type IndicatorReadout} from './readout';
 
 interface Layer {type:IndicatorConfig['type'];lines:ISeriesApi<'Line'>[];histogram?:ISeriesApi<'Histogram'>;cloud?:CloudPrimitive;pane?:IPaneApi<Time>;zero?:IPriceLine}
 const defaultPaneRatio=.15; // LWC starts the main pane at factor 2; the original MACD factor was .3.
@@ -21,6 +22,7 @@ function macdFormat(values:MACDValues):PriceFormatCustom{
 /** Owns only indicator series; changing parameters never recreates the chart or its market subscription. */
 export class IndicatorLayer {
  private readonly layers=new Map<string,Layer>();
+ private readonly outputs=new Map<string,readonly IndicatorOutput[]>();
  private configKey='';
  private disposed=false;
  private previousBars:readonly Candle[]|null=null;
@@ -56,6 +58,15 @@ export class IndicatorLayer {
   return changed?result:null;
  }
  private addLine(color:string,title:string,paneIndex=0,lineWidth:LineWidth=1){return this.chart.addSeries(LineSeries,{color,title,lineWidth,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false},paneIndex);}
+ private remember(config:IndicatorConfig,components:readonly (readonly [string,readonly IndicatorPoint[]])[]){
+  this.outputs.set(config.id,components.map(([component,points])=>({component,points,label:indicatorOutputLabel(config,component)})));
+ }
+ /** Reads cached calculation arrays, including hidden plots, without recalculating on pointer moves. */
+ readout(time:number|null):IndicatorReadout[]{
+  const values:IndicatorReadout[]=[];
+  for(const [indicatorId,outputs] of this.outputs)for(const output of outputs)values.push({indicatorId,component:output.component,label:output.label,value:indicatorValueAt(output.points,time)});
+  return values;
+ }
  private create(config:IndicatorConfig):Layer{
   const color=indicatorColor(config);
   if(isCalendarRange(config.type)){
@@ -82,6 +93,7 @@ export class IndicatorLayer {
   for(const series of layer.lines)this.chart.removeSeries(series);
   if(layer.histogram)this.chart.removeSeries(layer.histogram);
   this.layers.delete(id);
+  this.outputs.delete(id);
  }
  update(bars:readonly Candle[],configs:readonly IndicatorConfig[],timeframe:Interval,preserveViewport=true):void{
   if(this.disposed)return;
@@ -91,21 +103,25 @@ export class IndicatorLayer {
   const range=changed&&preserveViewport?this.chart.timeScale().getVisibleRange():null;
   const expected=new Map(configs.map(config=>[config.id,config]));
   for(const [id,layer] of this.layers)if(!expected.has(id)||expected.get(id)!.type!==layer.type)this.remove(id);
+  this.outputs.clear();
   for(const config of configs){
    let layer=this.layers.get(config.id);if(!layer){layer=this.create(config);this.layers.set(config.id,layer);}
    const params=config.parameters,color=indicatorColor(config);layer.lines[0].applyOptions({color});
    if(isCalendarRange(config.type)){
     const values=calendarRangeValues(bars,config.type,timeframe);
+    this.remember(config,[['value',values]]);
     layer.lines[0].applyOptions({pointMarkersVisible:values.length===1,pointMarkersRadius:3});layer.lines[0].setData(lineData(values));continue;
    }
    switch(config.type){
     case 'sma':case 'ema':{
      const values=(config.type==='sma'?sma:ema)(bars,params.period??20);
+     this.remember(config,[['value',values]]);
      // At exactly one complete window there is one valid average, so no line segment exists yet.
      layer.lines[0].applyOptions({pointMarkersVisible:values.length===1,pointMarkersRadius:3,lineWidth:config.lineWidth??2});layer.lines[0].setData(lineData(values));break;
     }
     case 'low':case 'high':{
      const values=rollingExtrema(bars,params.period??10,config.type);
+     this.remember(config,[['value',values]]);
      layer.lines[0].applyOptions({pointMarkersVisible:values.length===1,pointMarkersRadius:3});layer.lines[0].setData(lineData(values));break;
     }
     case 'ichimoku':{
@@ -115,6 +131,7 @@ export class IndicatorLayer {
      // Derive the midpoint from the actual cloud pairs, so it shares their
      // warm-up and projected timestamps even when the two spans cross.
      const midpoint=values.cloud.map(point=>({time:point.time,value:(point.a+point.b)/2}));
+     this.remember(config,[['conversion',values.conversion],['base',values.base],['spanA',values.leadingA],['spanB',values.leadingB],['lagging',values.lagging],['midpoint',midpoint]]);
      [values.conversion,values.base,values.leadingA,values.leadingB,values.lagging,midpoint].forEach((points,index)=>{
       const visible=indicatorComponentVisible(config,keys[index]),carrier=index===2&&cloudVisible;
       // A primitive needs a visible host series, but its hidden span must not
@@ -126,6 +143,7 @@ export class IndicatorLayer {
     }
     case 'macd':{
      const values=macd(bars,params.fast??12,params.slow??26,params.signal??9);
+     this.remember(config,[['macd',values.macd],['signal',values.signal],['histogram',values.histogram]]);
      const macdVisible=indicatorComponentVisible(config,'macd'),signalVisible=indicatorComponentVisible(config,'signal'),histogramVisible=indicatorComponentVisible(config,'histogram'),zeroVisible=indicatorComponentVisible(config,'zero');
      const displayed={macd:macdVisible?values.macd:[],signal:signalVisible?values.signal:[],histogram:histogramVisible?values.histogram:[]};
      const priceFormat=macdFormat(displayed);for(const series of layer.lines)series.applyOptions({priceFormat});layer.histogram!.applyOptions({priceFormat});

@@ -22,6 +22,41 @@ const candles:Candle[]=Array.from({length:80},(_,i)=>({time:1000+i*60,open:i+10,
 const config=(id:string,type:IndicatorConfig['type'],parameters:IndicatorConfig['parameters']={}):IndicatorConfig=>({id,type,parameters});
 
 describe('indicator series ownership',()=>{
+ it('reads every cached output at the exact plotted time, including hidden Ichimoku and MACD components',()=>{
+  const h=chartHarness(),layer=new IndicatorLayer(h.chart,h.main),configs=[config('sma','sma',{period:3}),config('ema','ema',{period:3}),config('low','low',{period:3}),config('high','high',{period:3}),{...config('cloud','ichimoku',{conversion:2,base:3,spanB:4,displacement:2}),visibility:{conversion:false,base:false,spanA:false,spanB:false,lagging:false,midpoint:false,cloud:false}},{...config('macd','macd',{fast:3,slow:5,signal:3}),visibility:{macd:false,signal:false,histogram:false,zero:false}}];
+  layer.update(candles,configs,'1m');
+  const value=(id:string,component='value',time=candles[10].time)=>layer.readout(time).find(item=>item.indicatorId===id&&item.component===component)?.value;
+  expect(layer.readout(candles[10].time)).toHaveLength(13);
+  expect(value('sma')).toBe(20);expect(value('ema')).toBe(20);expect(value('low')).toBe(17);expect(value('high')).toBe(22);
+  expect(value('cloud','conversion')).toBe(20);expect(value('cloud','base')).toBe(19.5);
+  expect(value('cloud','spanA')).toBe(17.75);expect(value('cloud','spanB')).toBe(17);expect(value('cloud','midpoint')).toBe(17.375);expect(value('cloud','lagging')).toBe(23);
+  expect(value('macd','macd')).toBeCloseTo(1,10);expect(value('macd','signal')).toBeCloseTo(1,10);expect(value('macd','histogram')).toBeCloseTo(0,10);
+  const writes=vi.mocked(h.chart.addSeries).mock.calls.length,readout=layer.readout(candles[10].time);layer.readout(candles[11].time);expect(h.chart.addSeries).toHaveBeenCalledTimes(writes);expect(readout[0]).toMatchObject({label:'SMA (3)',value:20});
+  const future=candles.at(-1)!.time+60;
+  expect(value('cloud','spanA',future)).toBe(87.75);expect(value('cloud','spanB',future)).toBe(87);expect(value('cloud','midpoint',future)).toBe(87.375);
+  for(const [id,component] of [['sma','value'],['cloud','conversion'],['cloud','base'],['cloud','lagging'],['macd','macd']])expect(value(id,component,future)).toBeUndefined();
+  expect(layer.readout(candles[10].time+30).every(item=>item.value===undefined)).toBe(true);
+  expect(value('sma','value',candles[0].time)).toBeUndefined();expect(value('cloud','midpoint',candles[0].time)).toBeUndefined();
+  layer.dispose();expect(layer.readout(candles[10].time)).toEqual([]);
+ });
+ it('refreshes readout calculations, parameters, config order and missing data without retaining removed or previous feed values',()=>{
+  const h=chartHarness(),layer=new IndicatorLayer(h.chart,h.main),configs=[config('average','sma',{period:3}),config('range','low',{period:3})];
+  layer.update(candles,configs,'1m');const time=candles.at(-1)!.time;
+  expect(layer.readout(time).map(item=>item.value)).toEqual([89,86]);
+  const corrected=[...candles.slice(0,-1),{...candles.at(-1)!,close:120,low:50,sourceRevision:2}];layer.update(corrected,configs,'1m');
+  expect(layer.readout(time)[0].value).toBe(99);expect(layer.readout(time)[1].value).toBe(50);
+  layer.update(corrected,[configs[1],{...configs[0],parameters:{period:1}}],'1m');
+  expect(layer.readout(time).map(item=>item.indicatorId)).toEqual(['range','average']);expect(layer.readout(time)[1]).toMatchObject({label:'SMA (1)',value:120});
+  layer.update([],configs,'1m');expect(layer.readout(time).every(item=>item.value===undefined)).toBe(true);
+  layer.update(candles,[configs[0]],'1m');expect(layer.readout(time)).toHaveLength(1);
+  layer.update(candles,[],'1m');expect(layer.readout(time)).toEqual([]);layer.dispose();
+ });
+ it('includes actual calendar range readouts and retains unavailable values on incompatible periods',()=>{
+  const h=chartHarness(),layer=new IndicatorLayer(h.chart,h.main),configs=[config('day','today_low'),config('week','week_high')];
+  const bars=Array.from({length:10},(_,i)=>({...candles[0],time:1704067200+i*3600,low:10-i,high:20+i}));
+  layer.update(bars,configs,'1h');expect(layer.readout(bars[5].time).map(item=>item.value)).toEqual([5,25]);
+  layer.update(bars,configs,'1d');expect(layer.readout(bars[5].time).every(item=>item.value===undefined)).toBe(true);layer.dispose();
+ });
  it('renders all day/week overlays on the price pane, updates corrections, suspends D1/W1 and disposes without rebuilding other series',()=>{
   const h=chartHarness(),layer=new IndicatorLayer(h.chart,h.main),ids=Object.keys(calendarRangeNames) as CalendarRangeType[],configs=ids.map(id=>config(id,id));
   const bars=Array.from({length:400},(_,i)=>({...candles[0],time:1704067200+i*3600,high:20+i%10,low:5-i%5}));

@@ -38,6 +38,15 @@ func TestSavedConditionsRoundTripSnapshotsAllRowsWithoutChangingDraftOrApplying(
 	repeated := analysisCondition("remainedFor", analysisField("hour"), analysisNumber(0))
 	repeated.ID, repeated.Comparison = "repeated-equal", "equal"
 	request.Conditions = append(request.Conditions, calendar, repeated)
+	greater := analysisCondition("aboveOrEqual", analysisField("close"), analysisField("sma_200"))
+	greater.ID = "inclusive-above"
+	less := analysisCondition("belowOrEqual", analysisField("close"), analysisNumber(200))
+	less.ID = "inclusive-below"
+	recent := analysisCondition("occurredWithin", analysisField("weekday"), analysisNumber(5))
+	recent.ID, recent.Comparison = "inclusive-recent", "belowOrEqual"
+	continuous := analysisCondition("remainedFor", analysisField("hour"), analysisNumber(8))
+	continuous.ID, continuous.Comparison = "inclusive-remained", "aboveOrEqual"
+	request.Conditions = append(request.Conditions, greater, less, recent, continuous)
 	want := copyAnalysisRequest(request)
 	saved, err := m.SaveAnalysisCondition("  Trading hours 📈  ", request)
 	if err != nil || saved.Name != "Trading hours 📈" || len(saved.ID) != 32 || !reflect.DeepEqual(saved.Request, want) {

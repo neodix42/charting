@@ -101,7 +101,9 @@ func TestAnalysisEveryOperatorAndPreviousBarsUseProductionCSV(t *testing.T) {
 		indices   []int64
 	}{
 		{"above", analysisCondition("above", analysisField("close"), analysisField("sma_3")), []int64{2, 3, 5}},
+		{"above or equal", analysisCondition("aboveOrEqual", analysisField("close"), analysisField("sma_3")), []int64{2, 3, 4, 5}},
 		{"below", analysisCondition("below", analysisField("close"), analysisNumber(3)), []int64{0, 1, 6}},
+		{"below or equal", analysisCondition("belowOrEqual", analysisField("close"), analysisNumber(3)), []int64{0, 1, 4, 6}},
 		{"equal to number", analysisCondition("equal", analysisField("close"), analysisNumber(3)), []int64{4}},
 		{"equal to indicator", analysisCondition("equal", analysisField("close"), analysisField("sma_3")), []int64{4}},
 		{"equal to earlier bar", analysisCondition("equal", analysisField("close"), earlierEqual), []int64{6}},
@@ -143,6 +145,16 @@ func TestAnalysisEveryOperatorAndPreviousBarsUseProductionCSV(t *testing.T) {
 			c.Bars = 2
 			return c
 		}(), []int64{1, 2, 3, 4, 5, 6}},
+		{"above or equal remained for 2", func() AnalysisCondition {
+			c := analysisCondition("remainedFor", analysisField("close"), analysisNumber(3))
+			c.Comparison, c.Bars = "aboveOrEqual", 2
+			return c
+		}(), []int64{3, 4, 5}},
+		{"below or equal occurred within 2", func() AnalysisCondition {
+			c := analysisCondition("occurredWithin", analysisField("close"), analysisNumber(3))
+			c.Comparison, c.Bars = "belowOrEqual", 2
+			return c
+		}(), []int64{0, 1, 2, 4, 5, 6}},
 		{"highest previous2", func() AnalysisCondition {
 			c := analysisCondition("highest", analysisField("close"), analysisField("close"))
 			c.Bars = 2
@@ -199,6 +211,10 @@ func TestAnalysisEqualPreservesMissingValuesAndNumericPrecision(t *testing.T) {
 		{"blank is not zero", []AnalysisCondition{analysisCondition("equal", analysisField("sma_3"), analysisNumber(0))}, []int64{1, 3}},
 		{"two blanks are not equal and near decimals differ", []AnalysisCondition{analysisCondition("equal", analysisField("sma_3"), analysisField("ema_3"))}, []int64{3, 4}},
 		{"numeric constant uses exact parsed value", []AnalysisCondition{analysisCondition("equal", analysisField("sma_3"), analysisNumber(0.1))}, []int64{4}},
+		{"blank is not above or equal to zero", []AnalysisCondition{analysisCondition("aboveOrEqual", analysisField("sma_3"), analysisNumber(0))}, []int64{1, 3, 4, 5}},
+		{"blank is not below or equal to zero", []AnalysisCondition{analysisCondition("belowOrEqual", analysisField("sma_3"), analysisNumber(0))}, []int64{1, 3}},
+		{"above or equal preserves distinct adjacent floats", []AnalysisCondition{analysisCondition("aboveOrEqual", analysisField("sma_3"), analysisField("ema_3"))}, []int64{3, 4, 5}},
+		{"below or equal preserves distinct adjacent floats", []AnalysisCondition{analysisCondition("belowOrEqual", analysisField("sma_3"), analysisField("ema_3"))}, []int64{3, 4}},
 		{"calendar conditions combine", func() []AnalysisCondition {
 			weekday := analysisCondition("equal", analysisField("weekday"), analysisNumber(1))
 			hour := analysisCondition("equal", analysisField("hour"), analysisNumber(0))
@@ -377,6 +393,11 @@ func TestAnalysisDraftPersistenceProtectsInvalidStateAndValidatesBounds(t *testi
 	recent := analysisCondition("occurredWithin", analysisField("weekday"), analysisNumber(1))
 	recent.ID, recent.Comparison = "recent-equal", "equal"
 	request.Conditions = append(request.Conditions, recent)
+	inclusive := analysisCondition("aboveOrEqual", analysisField("sma_3"), analysisNumber(0))
+	inclusive.ID = "inclusive"
+	remained := analysisCondition("remainedFor", analysisField("close"), analysisNumber(3))
+	remained.ID, remained.Comparison = "inclusive-window", "belowOrEqual"
+	request.Conditions = append(request.Conditions, inclusive, remained)
 	if _, err := m.SaveAnalysisView(request); err != nil {
 		t.Fatal(err)
 	}

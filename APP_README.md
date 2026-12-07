@@ -174,6 +174,8 @@ Completed drawings autosave to SQLite and restore after restart, tab switches an
 
 Each chart has an **Indicators** dropdown. Select SMA, EMA, Low, High, Ichimoku Cloud or MACD, adjust its parameters, then press **OK** to add it. SMA and EMA also offer **Line width** from **1–4 px**, default **2 px**, in both individual and shared dialogs. Cancel leaves the chart unchanged. Click an applied indicator's label to edit it, or its × to remove it. Multiple instances can use different periods, colors and line widths; settings are independent per chart and survive restart and JSON export/import. There are at most 12 indicators per chart to bound rendering work. Existing SMA/EMA instances without a width retain their two-pixel appearance.
 
+Regular workspace charts show every applied indicator's values immediately after **OHLCV**. Hover a candle to inspect its indicator values and parameters, including each Ichimoku line and cloud midpoint, all MACD outputs, and day/week ranges. Hidden components retain their readout values; warm-up or unavailable values show **—**. Ichimoku values follow their actual displaced chart positions, so hovering a future cloud point shows its spans/midpoint with no invented candle. Leaving the plot returns to the latest candle's values. Items share a row and wrap as needed; dense readouts scroll vertically to keep the chart usable.
+
 | Indicator | Default parameters | Display |
 |---|---|---|
 | SMA | Close-price period 200, red, line width 2 px | Price overlay |
@@ -473,6 +475,8 @@ The indicator library and streaming CSV parser are preinstalled in Ubuntu and Wi
 ### Analysis
 
 Open **Screener → Analysis** and build **Visual condition rows**. New rows default **Right value** to **Field** (Price / Close), including a fresh unsaved view. Existing saved rows retain their selected Field or Constant type. Each operand can be a number, price, OHLC/volume field or an enriched indicator. Field operands offer a timeframe, **Bars ago**, and an optional highest/lowest window. **+** adds a condition and **−** removes one. All rows must match together. Draft rules are remembered across app restarts independently of workspace export/import. Hover an operator or its **?** button for a description and example; keyboard users can focus the help button and press Escape to dismiss it.
+
+**Is below or equal** (`≤`) and **Is above or equal** (`≥`) include equality, using the actual numeric values without display rounding or a tolerance. They are also available as the comparison inside **Occurred within** and **Remained true for**, persist with drafts and named conditions, and use the same evaluation in Live Alerts. Missing or warming-up operand values cannot match either comparison.
 
 The field dropdown always offers **Low (last 10 bars)** and **High (last 10 bars)** under **Price range**, alongside periods already present in your files. Selecting either adds **Lookback bars**, a whole number from **1–2,000**, matching Enrichment's Period. This chooses the enriched column `low_N` or `high_N`; the ordinary **Low** and **High** still mean one candle's values. The rolling window includes the selected bar: for example, Lookback bars **10** with Bars ago **1** uses bars **1–10** before the current bar. Period, offset and timeframe persist in drafts and saved conditions.
 

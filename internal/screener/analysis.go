@@ -208,7 +208,7 @@ func conditionOperands(c AnalysisCondition) []*AnalysisOperand {
 }
 func baseAnalysisOperator(op string) bool {
 	switch op {
-	case "above", "below", "equal", "crossesAbove", "crossesBelow", "between", "withinDistance", "highest", "lowest":
+	case "above", "aboveOrEqual", "below", "belowOrEqual", "equal", "crossesAbove", "crossesBelow", "between", "withinDistance", "highest", "lowest":
 		return true
 	}
 	return false

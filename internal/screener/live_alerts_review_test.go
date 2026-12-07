@@ -42,6 +42,10 @@ func TestLiveAlertLatestEvaluatorWarmsTemporalComparisonsAndEvaluatesOnlyClosedS
 	crossWithin.Comparison, crossWithin.Bars = "crossesAbove", 3
 	remained := analysisCondition("remainedFor", analysisField("close"), analysisNumber(1))
 	remained.Comparison, remained.Bars = "above", 3
+	inclusiveRemained := remained
+	inclusiveRemained.Comparison = "aboveOrEqual"
+	inclusiveWithin := crossWithin
+	inclusiveWithin.Comparison = "belowOrEqual"
 	andCross := analysisCondition("crossesAbove", analysisField("close"), analysisNumber(1))
 	andCross.ID = "second"
 	for _, test := range []struct {
@@ -52,6 +56,10 @@ func TestLiveAlertLatestEvaluatorWarmsTemporalComparisonsAndEvaluatesOnlyClosedS
 	}{
 		{"open-bar-is-excluded", []float64{1, 2, 4, 1, 2, 100}, []AnalysisCondition{analysisCondition("above", analysisField("close"), analysisNumber(50))}, false},
 		{"historical-match-is-not-replayed", []float64{100, 2, 4, 1, 2, 100}, []AnalysisCondition{analysisCondition("above", analysisField("close"), analysisNumber(50))}, false},
+		{"latest-above-or-equal-boundary", []float64{1, 1, 1, 1, 2, 100}, []AnalysisCondition{analysisCondition("aboveOrEqual", analysisField("close"), analysisNumber(2))}, true},
+		{"latest-below-or-equal-boundary-excludes-open", []float64{1, 1, 1, 1, 2, 100}, []AnalysisCondition{analysisCondition("belowOrEqual", analysisField("close"), analysisNumber(2))}, true},
+		{"inclusive-remained-counts-equality", []float64{1, 1, 1, 1, 1, 100}, []AnalysisCondition{inclusiveRemained}, true},
+		{"inclusive-recent-counts-equality", []float64{2, 2, 1, 2, 2, 100}, []AnalysisCondition{inclusiveWithin}, true},
 		{"latest-cross-has-preceding-state", []float64{1, 1, 1, 1, 2, 100}, []AnalysisCondition{andCross}, true},
 		{"cross-at-first-bar-of-window", []float64{1, 1, 2, 2, 2, 100}, []AnalysisCondition{crossWithin}, true},
 		{"cross-before-window-is-excluded", []float64{1, 2, 2, 2, 2, 100}, []AnalysisCondition{crossWithin}, false},
