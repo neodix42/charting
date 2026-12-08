@@ -9,5 +9,7 @@ export function referencePriceFormat(bars:readonly Candle[]):PriceFormatCustom{
  let magnitude=Infinity;
  for(const bar of bars)for(const field of ['open','high','low','close'] as const){const value=Math.abs(Number(bar[field]));if(Number.isFinite(value)&&value>0)magnitude=Math.min(magnitude,value);}
  const exponent=Number.isFinite(magnitude)?Math.max(-308,Math.min(0,Math.floor(Math.log10(magnitude))-8)):-8;
- return{type:'custom',minMove:10**exponent,base:10**(-exponent),formatter:value=>Number(value.toPrecision(10)).toString()};
+ // Decimal parsing gives the same nearest representation on every engine;
+ // exponentiation can differ by one ULP between JavaScript runtimes.
+ return{type:'custom',minMove:Number(`1e${exponent}`),base:Number(`1e${-exponent}`),formatter:value=>Number(value.toPrecision(10)).toString()};
 }
