@@ -913,6 +913,8 @@ test('Match Inspection shows Long or Short, SL and TP labels and triples the fit
  await page.getByRole('row',{name:'BTCUSD d1 · 3 matches',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Analysis match chart',exact:true});
  const prices=dialog.getByLabel('Simulated trade prices',{exact:true});
+ await expect(dialog.getByTestId('analysis-chart')).toHaveCSS('height','655px');
+ expect((await dialog.boundingBox())!.height).toBeLessThanOrEqual(page.viewportSize()!.height*.94);
  await expect(prices).toHaveCount(0);await expect(dialog.locator('.analysis-chart-legend')).toHaveCount(0);
  const widthRatio=()=>page.getByTestId('analysis-chart').evaluate(element=>Number((element as HTMLElement).dataset.initialBarSpacing)/Number((element as HTMLElement).dataset.fittedBarSpacing));
  await expect.poll(widthRatio).toBeCloseTo(3,5);

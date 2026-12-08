@@ -177,7 +177,7 @@ export function ScreenerAnalysisChart({api,selection,onClose,onNavigate}:{api:Sc
   <p className="analysis-chart-note">Closed bars from downloaded files. Previous / Next visits every occurrence, continuing across matching files.</p>
   {error&&<div className="analysis-error" role="alert">{error}<button type="button" onClick={()=>setRetry(value=>value+1)}>Retry chart</button></div>}
   {loading&&<p className="analysis-empty" role="status">Loading bars and enriched indicators around this match…</p>}
-  {data&&<AnalysisPlot key={`${data.resultId}:${data.occurrence}`} data={data} heightScale={1.2}/>}
+  {data&&<AnalysisPlot key={`${data.resultId}:${data.occurrence}`} data={data} heightScale={1.56}/>}
   <footer>{data&&<span>{data.bars.length} nearby rows · matched row {data.matchIndex+1} · UTC</span>}<span>Lightweight Charts™ by TradingView</span></footer>
  </section></div>;
 }

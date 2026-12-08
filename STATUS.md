@@ -1,5 +1,11 @@
 # Implementation status — updated 2026-12-08
 
+## Taller default Match Inspection — 2026-12-08
+
+Match Inspection's preferred chart height is 30% taller than its previous default: scale 1.2 → 1.56, increasing the minimum from 504 to 655 pixels after rounding. Its plot viewport cap grows proportionally from 67.2vh to 87.36vh. The outer dialog retains its 94vh screen limit, so available screen space can cap the visible increase. Wrapped readout rows remain independent of canvas sizing. APP_README and D255 record the new default.
+
+Validation: TypeScript checking, ESLint, production frontend build and both existing inspection layout/browser cases pass, including the new 655px minimum and screen-bound assertions, directional labels, initial zoom, candle scaling and manual scale interaction. `git diff --check` passes. Native desktop interaction, live checks and installed-app deployment were not performed for this sizing change; rebuild/install and restart to load it.
+
 ## Stable chart geometry for wrapped indicator values — 2026-12-08
 
 Regular-chart and Match Inspection readouts now wrap in overlays outside the canvas sizing flow. Text growing from one row to several cannot move or squeeze the native plot, and no text measurement changes chart dimensions or padding. Dense values retain bounded internal scrolling with contained wheel events. Regular quote/hours and right trade-level stacks share the area below the readout; the remaining overlay is pointer-transparent. Match Inspection keeps a scrolling plot inside a relative stage; static exported signal images retain their normal flowing readout. Indicator calculations, saved viewports and market subscriptions are unchanged.
