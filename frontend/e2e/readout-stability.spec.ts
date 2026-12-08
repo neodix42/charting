@@ -6,9 +6,12 @@ import {openTestApp} from './helpers/testApp';
 
 const short=1.25,long=123456789.125;
 const outputID=(index:number)=>`20000000-0000-4000-8000-${String(index).padStart(12,'0')}`;
-const indicators:IndicatorConfig[]=Array.from({length:12},(_,index)=>({id:outputID(index),type:'sma',parameters:{period:1}}));
+// Keep the short values below the production 120px cap while long values
+// overflow it. A denser short fixture can cap both heights on Linux fonts.
+const indicators:IndicatorConfig[]=Array.from({length:6},(_,index)=>({id:outputID(index),type:'sma',parameters:{period:1}}));
 const bounds=(locator:Locator)=>locator.evaluate(element=>{const r=element.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height};});
 const rows=(locator:Locator)=>locator.locator(':scope > span').evaluateAll(items=>new Set(items.map(item=>Math.round(item.getBoundingClientRect().top*10))).size);
+const scrollSize=(locator:Locator)=>locator.evaluate(element=>({height:element.clientHeight,contentHeight:element.scrollHeight}));
 const number=(value:number)=>value.toLocaleString('en-US',{maximumSignificantDigits:10});
 async function staysAt(locator:Locator,text:string){
  const samples=await locator.evaluate(async element=>{const values:string[]=[];for(let index=0;index<6;index++){await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));values.push(element.textContent??'');}return values;});
@@ -50,6 +53,10 @@ test('regular wrapped values change rows and scroll without moving or resizing t
  await expect(first).toHaveText(number(short));
  await hoverRegular(page,chart,-7);await expect(first).toHaveText(number(short));
  const before=await bounds(canvas),nativeBefore=await bounds(canvas.locator('canvas').first()),shortRows=await rows(readout),shortReadout=await bounds(readout),plot=await bounds(chart.locator('.chart-plot'));
+ const shortScroll=await scrollSize(readout);
+ expect(shortRows).toBeGreaterThan(1);
+ expect(shortScroll.contentHeight).toBeLessThan(120);
+ expect(shortScroll.contentHeight).toBe(shortScroll.height);
  const longPoint=await hoverRegular(page,chart,-6);await expect(first).toHaveText(number(long));
  await expect.poll(()=>rows(readout)).toBeGreaterThan(shortRows);
  await expect.poll(()=>bounds(canvas)).toEqual(before);
@@ -57,6 +64,7 @@ test('regular wrapped values change rows and scroll without moving or resizing t
  expect(await bounds(chart.locator('.chart-plot'))).toEqual(plot);
  const quote=await bounds(chart.getByLabel('Bid and Ask',{exact:true})),values=await bounds(readout);
  expect(values.height).toBeGreaterThan(shortReadout.height);
+ expect((await scrollSize(readout)).contentHeight).toBeGreaterThan(120);
  // The additional rows cover this pointer position only while the hovered
  // long values are retained. Resetting to latest short values would flap.
  await page.mouse.move(longPoint.x,values.y+(shortReadout.height+values.height)/2);
@@ -92,7 +100,7 @@ test('regular wrapped values change rows and scroll without moving or resizing t
 });
 
 test('inspection wrapped values stay above a fixed plot when hovered values change length',async({page},testInfo)=>{
- await page.setViewportSize({width:600,height:1000});
+ await page.setViewportSize({width:750,height:1000});
  const workspace=structuredClone(starter) as Workspace;workspace.fontSize=24;
  await page.addInitScript(workspace=>sessionStorage.setItem('cryptodesk-explicit-test-workspace',JSON.stringify(workspace)),workspace);
  await openTestApp(page);
@@ -114,7 +122,7 @@ test('inspection wrapped values stay above a fixed plot when hovered values chan
  const canvas=plot.locator('canvas').first(),canvasHandle=await canvas.elementHandle(),value=readout.locator('span[data-field="sma_1"] b');
  const canvasBox=await bounds(canvas),spacing=Number(await plot.getAttribute('data-initial-bar-spacing'));
  const firstX=canvasBox.x+canvasBox.width*.45,y=canvasBox.y+canvasBox.height*.65;
- const before=await bounds(plot),beforeCanvas=await bounds(canvas),rowCounts:number[]=[],heights=new Map<string,number>(),points=new Map<string,number>();
+ const before=await bounds(plot),beforeCanvas=await bounds(canvas),rowCounts:number[]=[],heights=new Map<string,number>(),scrollSizes=new Map<string,Awaited<ReturnType<typeof scrollSize>>>(),points=new Map<string,number>();
  let previous='';
  for(const x of [firstX,firstX+spacing]){
   await page.mouse.move(x,y);await expect(readout.locator('strong')).toContainText('Hovered bar:');
@@ -122,10 +130,16 @@ test('inspection wrapped values stay above a fixed plot when hovered values chan
   const current=(await value.textContent())!;expect([number(short),number(long)]).toContain(current);previous=current;
   rowCounts.push(await rows(readout));
   heights.set(current,(await bounds(readout)).height);points.set(current,x);
+  scrollSizes.set(current,await scrollSize(readout));
   await expect.poll(()=>bounds(plot)).toEqual(before);expect(await bounds(canvas)).toEqual(beforeCanvas);
  }
  expect(Math.max(...rowCounts)).toBeGreaterThan(Math.min(...rowCounts));
  const shortHeight=heights.get(number(short))!,longHeight=heights.get(number(long))!;
+ const shortScroll=scrollSizes.get(number(short))!,longScroll=scrollSizes.get(number(long))!;
+ expect(Math.min(...rowCounts)).toBeGreaterThan(1);
+ expect(shortScroll.contentHeight).toBeLessThan(120);
+ expect(shortScroll.contentHeight).toBe(shortScroll.height);
+ expect(longScroll.contentHeight).toBeGreaterThan(120);
  expect(longHeight).toBeGreaterThan(shortHeight);
  await page.mouse.move(points.get(number(long))!,y);await expect(value).toHaveText(number(long));
  const readoutBox=await bounds(readout);
