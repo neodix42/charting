@@ -71,7 +71,7 @@ type EnrichmentRequest struct {
 }
 
 func (m *Manager) validateEnrichment(request EnrichmentRequest) (EnrichmentRequest, error) {
-	if request.DataSource != "" && request.DataSource != "all" && request.DataSource != "dukascopy" && request.DataSource != "hyperliquid" {
+	if request.DataSource != "" && request.DataSource != "all" && request.DataSource != "dukascopy" && request.DataSource != "hyperliquid" && request.DataSource != freeCryptoAPISource {
 		return request, errors.New("unsupported enrichment data source")
 	}
 	if request.Period != "" && request.Period != "all" {

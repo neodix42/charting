@@ -10,7 +10,7 @@ import (
 // All data sources is a Downloader selection, never a market-data identity.
 // Resolve it into concrete, immutable requests in a stable provider order.
 func allSourceRequests(request Request, now time.Time) ([]Request, error) {
-	if request.DataSource != "all" || len(request.Symbols) != 0 || len(request.SourceSelections) < 1 || len(request.SourceSelections) > 2 {
+	if request.DataSource != "all" || len(request.Symbols) != 0 || len(request.SourceSelections) < 1 || len(request.SourceSelections) > 3 {
 		return nil, errors.New("All data sources requires separate source selections")
 	}
 	if request.Timeframe != "h1" && request.Timeframe != "d1" && request.Timeframe != "w1" {
@@ -18,7 +18,7 @@ func allSourceRequests(request Request, now time.Time) ([]Request, error) {
 	}
 	selected := map[string][]string{}
 	for _, selection := range request.SourceSelections {
-		if selection.DataSource != "dukascopy" && selection.DataSource != "hyperliquid" {
+		if selection.DataSource != "dukascopy" && selection.DataSource != "hyperliquid" && selection.DataSource != freeCryptoAPISource {
 			return nil, errors.New("unsupported source in All data sources")
 		}
 		if _, exists := selected[selection.DataSource]; exists {
@@ -28,7 +28,7 @@ func allSourceRequests(request Request, now time.Time) ([]Request, error) {
 	}
 	requests := []Request{}
 	jobs := 0
-	for _, source := range []string{"dukascopy", "hyperliquid"} {
+	for _, source := range []string{"dukascopy", "hyperliquid", freeCryptoAPISource} {
 		if len(selected[source]) == 0 {
 			continue
 		}
@@ -60,7 +60,7 @@ func (m *Manager) startAllSources(request Request) (Info, error) {
 	order := make([]string, 0, len(requests))
 	for _, child := range requests {
 		order = append(order, child.DataSource)
-		if child.DataSource != "hyperliquid" {
+		if child.DataSource == "dukascopy" {
 			continue
 		}
 		catalog, err := m.CatalogForSource(context.Background(), child.DataSource)
@@ -115,11 +115,17 @@ func validateSequentialQueue(jobs []Job, order []string, concurrency int) error 
 			return errors.New("sequential jobs have different cutoffs")
 		}
 	}
-	if len(order) < 1 || len(order) > 2 {
+	if len(order) < 1 || len(order) > 3 {
 		return errors.New("invalid sequential source order")
 	}
-	if order[0] != "dukascopy" && order[0] != "hyperliquid" || len(order) == 2 && (order[0] != "dukascopy" || order[1] != "hyperliquid") {
-		return errors.New("invalid sequential source order")
+	lastSource := -1
+	for _, source := range order {
+		rank := map[string]int{"dukascopy": 0, "hyperliquid": 1, freeCryptoAPISource: 2}
+		position, ok := rank[source]
+		if !ok || position <= lastSource {
+			return errors.New("invalid sequential source order")
+		}
+		lastSource = position
 	}
 	next := 0
 	var common *Request

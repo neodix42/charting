@@ -5,7 +5,7 @@ import type {PredictionsBackend} from './workspace/predictions';
 import type {ComparisonBackend} from './workspace/comparison';
 import type {ThemeName} from './workspace/themes';
 
-export type Exchange = 'binance'|'bybit'|'coinbase'|'dukascopy'|'hyperliquid';
+export type Exchange = 'binance'|'bybit'|'coinbase'|'dukascopy'|'hyperliquid'|'freecryptoapi';
 export type Market = 'spot'|'perpetual'|'forex'|'metal'|'cfd';
 export type Interval = '1m'|'5m'|'15m'|'1h'|'4h'|'1d'|'1w';
 export const intervals: Interval[] = ['1m','5m','15m','1h','4h','1d','1w'];
@@ -43,6 +43,7 @@ export interface TelegramTestResult {sent:boolean;code?:string;botUsername?:stri
 export interface DucascopySettings {username:string;password:string;environment:'demo'|'live';clearPassword?:boolean}
 export interface DucascopyInfo {username:string;environment:'demo'|'live';passwordConfigured:boolean;runtimeAvailable:boolean;runtimeDirectory:string;javaPath:string;connected:boolean;instrumentCount:number;error?:string}
 export interface PublicIPInfo {address:string;checkedAt:number}
+export interface FreeCryptoAPISettingsInfo {configured:boolean;message?:string}
 export interface HyperliquidSettings {accountAddress:string;privateKey:string;network:'mainnet'|'testnet';clearPrivateKey?:boolean}
 export interface HyperliquidInfo {accountAddress:string;agentAddress:string;network:'mainnet'|'testnet';privateKeyConfigured:boolean;connected:boolean;error?:string}
 export interface TradingStatus {configured:boolean;enabled:boolean;environment:string;canBuy:boolean;canSell:boolean;leverageSupported:boolean;maxLeverage:number;protectiveOrdersSupported:boolean;quantityLabel:string;error?:string}
@@ -60,7 +61,7 @@ export interface HyperliquidTransferRequest {sourceDex:string;destinationDex:str
 export interface HyperliquidTransferPreview {id:string;sourceDex:string;sourceName:string;destinationDex:string;destinationName:string;token:number;coin:string;tokenId:string;amount:string;availableBefore:string;availableAfter:string;observedAt:number;expiresAt:number;accountAddress:string;network:'mainnet'|'testnet';warnings:string[]}
 export interface HyperliquidTransferResult {id:string;status:'confirmed'|'rejected'|'uncertain';message:string}
 export interface TradingBackend {OpenHyperliquidHelp(kind:'api'|'testnetApi'|'docs'):Promise<void>;GetHyperliquid():Promise<HyperliquidInfo>;ConfigureHyperliquid(settings:HyperliquidSettings):Promise<HyperliquidInfo>;TestHyperliquidConnection():Promise<HyperliquidInfo>;GetHyperliquidBalances():Promise<HyperliquidBalances>;PreviewHyperliquidTransfer(request:HyperliquidTransferRequest):Promise<HyperliquidTransferPreview>;SubmitHyperliquidTransfer(previewID:string):Promise<HyperliquidTransferResult>;GetTradingStatus(key:FeedKey):Promise<TradingStatus>;EstimateTrade(key:FeedKey,side:'buy'|'sell'):Promise<TradeEstimate>;GetTradeMetrics(request:TradeRequest):Promise<TradeMetrics>;PreviewTrade(request:TradeRequest):Promise<TradePreview>;SubmitTrade(previewID:string):Promise<TradeResult>}
-export type ScreenerDataSource='dukascopy'|'hyperliquid';
+export type ScreenerDataSource='dukascopy'|'hyperliquid'|'freecryptoapi';
 export type ScreenerDownloadDataSource=ScreenerDataSource|'all';
 export type SyntheticSource='h1-close'|'ticks';
 export type ScreenerEnrichmentDataSource=ScreenerDataSource|'all';
@@ -69,7 +70,7 @@ export interface SyntheticProvenance {syntheticSource?:SyntheticSource;version:n
 export interface ScreenerInstrument {id:string;name:string;earliestDate:string;nativeId?:string;market?:string;synthetic?:boolean;calculated?:boolean;category?:string;supportedTimeframes?:string[];formula?:string;note?:string}
 export interface ScreenerCatalog {version:string;groups:Array<{name:string;instruments:ScreenerInstrument[]}>;timeframes:string[]}
 export interface ScreenerDownloadRequest {syntheticSource?:SyntheticSource;dataSource?:ScreenerDownloadDataSource;sourceSelections?:ScreenerSourceSelection[];symbols:string[];timeframe:string;from:string;to:string;concurrency:number}
-export interface ScreenerView extends ScreenerDownloadRequest {collapsedCategories:string[];hyperliquidSymbols?:string[];hyperliquidSelectionInitialized?:boolean}
+export interface ScreenerView extends ScreenerDownloadRequest {collapsedCategories:string[];hyperliquidSymbols?:string[];hyperliquidSelectionInitialized?:boolean;freecryptoapiSymbols?:string[];freecryptoapiSelectionInitialized?:boolean}
 export interface ScreenerJob {syntheticSource?:SyntheticSource;dataSource?:ScreenerDataSource;nativeId?:string;market?:string;id:string;symbol:string;timeframe:string;from:string;to:string;status:'queued'|'running'|'completed'|'failed'|'cancelled';progress:number;message:string;outputPath?:string}
 export interface ScreenerOvernightInfo {enabled:boolean;timeZone:string;status:string;message:string;nextRun?:number;lastStarted?:number;lastCompleted?:number;cutoff?:string;total:number;completed:number;failed:number}
 export interface ScreenerInfo {directory:string;runtimeAvailable:boolean;runtimeError?:string;error?:string;concurrency:number;maxConcurrency:number;active:boolean;downloadsPaused?:boolean;jobs:ScreenerJob[];downloadedSymbols?:string[];sourceOrder?:ScreenerDataSource[];activeDataSource?:ScreenerDataSource;overnight?:ScreenerOvernightInfo}
@@ -96,6 +97,7 @@ export interface Backend extends TradeHistoryBackend,TradingBackend,ScreenerAnal
  GetTelegramBotSettings():Promise<TelegramBotSettings>;ConfigureTelegramBot(token:string):Promise<TelegramBotSettings>;ConfigureTelegramBotSettings(token:string,recipient:string):Promise<TelegramBotSettings>;GetTelegramBotIdentity(token:string):Promise<TelegramBotIdentity>;TestTelegramBot():Promise<TelegramTestResult>;
  GetDucascopy():Promise<DucascopyInfo>;ConfigureDucascopy(settings:DucascopySettings):Promise<DucascopyInfo>;TestDucascopyConnection():Promise<DucascopyInfo>;GetDucascopyLoginChallenge():Promise<{imageDataUrl:string}>;TestDucascopyConnectionWithPIN(pin:string):Promise<DucascopyInfo>;CancelDucascopyConnectionTest():Promise<DucascopyInfo>;
  GetPublicIP():Promise<PublicIPInfo>;
+ GetFreeCryptoAPISettings():Promise<FreeCryptoAPISettingsInfo>;ConfigureFreeCryptoAPI(apiKey:string):Promise<FreeCryptoAPISettingsInfo>;TestFreeCryptoAPI():Promise<FreeCryptoAPISettingsInfo>;
  GetScreenerCatalog():Promise<ScreenerCatalog>;GetScreenerCatalogForSource(source:ScreenerDataSource):Promise<ScreenerCatalog>;GetScreener():Promise<ScreenerInfo>;ConfigureScreenerDirectory(directory:string):Promise<ScreenerInfo>;ChooseScreenerDirectory():Promise<string>;
  ConfigureScreenerConcurrency(concurrency:number):Promise<ScreenerInfo>;
  ConfigureScreenerOvernightDownloads(enabled:boolean):Promise<ScreenerInfo>;

@@ -4942,3 +4942,20 @@ export namespace networkinfo {
 	}
 
 }
+
+export namespace freecryptoapi {
+	export class SettingsInfo {
+	    configured: boolean;
+	    message?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new SettingsInfo(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.configured = source["configured"];
+	        this.message = source["message"];
+	    }
+	}
+}

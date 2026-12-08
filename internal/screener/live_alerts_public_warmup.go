@@ -1,7 +1,6 @@
 package screener
 
 import (
-	"cryptodesk/internal/exchange"
 	"fmt"
 	"time"
 )
@@ -33,11 +32,15 @@ type publicAlertBackfillEvidence struct {
 
 const publicAlertOlderHistoryRecheck = 7 * 24 * time.Hour
 
-func (e *publicAlertBackfillEvidence) reusable(first, from, end, interval int64, required int, authoritative bool) bool {
-	if e == nil || !authoritative || interval <= 0 || required <= 0 || e.Bars < required || e.Bars > 50000 || e.First != first || e.Cutoff <= 0 || e.Cutoff > end || first < 0 || first >= e.Cutoff || exchange.BucketStart(first, interval) != first || exchange.BucketStart(e.Cutoff, interval) != e.Cutoff {
+func (e *publicAlertBackfillEvidence) reusable(first, from, end, interval int64, required int, authoritative bool, sources ...string) bool {
+	if e == nil || !authoritative || interval <= 0 || required <= 0 || e.Bars < required || e.Bars > 50000 || e.First != first || e.Cutoff <= 0 || e.Cutoff > end || first < 0 || first >= e.Cutoff || !publicAlertSourceAligned(first, interval, sources...) || !publicAlertSourceAligned(e.Cutoff, interval, sources...) {
 		return false
 	}
-	if (e.EmptyFrom != 0 || e.EmptyTo != 0) && (e.EmptyFrom < 0 || e.EmptyTo <= e.EmptyFrom || e.EmptyTo-e.EmptyFrom > 1000*interval || e.EmptyTo > first || exchange.BucketStart(e.EmptyFrom, interval) != e.EmptyFrom || exchange.BucketStart(e.EmptyTo, interval) != e.EmptyTo) {
+	maxEmptyTo := e.EmptyFrom + 1000*interval
+	if len(sources) > 0 && sources[0] == freeCryptoAPISource && interval == 86400 {
+		maxEmptyTo = freeCryptoAPIDailyPageEnd(e.EmptyFrom, 1000)
+	}
+	if (e.EmptyFrom != 0 || e.EmptyTo != 0) && (e.EmptyFrom < 0 || e.EmptyTo <= e.EmptyFrom || e.EmptyTo > maxEmptyTo || e.EmptyTo > first || !publicAlertSourceAligned(e.EmptyFrom, interval, sources...) || !publicAlertSourceAligned(e.EmptyTo, interval, sources...)) {
 		return false
 	}
 	// Even reaching the supported search horizon only proves this cutoff's
@@ -45,5 +48,5 @@ func (e *publicAlertBackfillEvidence) reusable(first, from, end, interval int64,
 	if e.Cutoff == end {
 		return true
 	}
-	return end-e.Cutoff < int64(publicAlertOlderHistoryRecheck/time.Second) && e.EmptyFrom >= 0 && e.EmptyTo > e.EmptyFrom && e.EmptyTo <= first && from >= e.EmptyFrom && exchange.BucketStart(e.EmptyFrom, interval) == e.EmptyFrom && exchange.BucketStart(e.EmptyTo, interval) == e.EmptyTo
+	return end-e.Cutoff < int64(publicAlertOlderHistoryRecheck/time.Second) && e.EmptyFrom >= 0 && e.EmptyTo > e.EmptyFrom && e.EmptyTo <= first && from >= e.EmptyFrom && publicAlertSourceAligned(e.EmptyFrom, interval, sources...) && publicAlertSourceAligned(e.EmptyTo, interval, sources...)
 }

@@ -17,16 +17,18 @@ import (
 
 // ViewState is machine-local UI state, deliberately separate from chart exports.
 type ViewState struct {
-	SyntheticSource                 string   `json:"syntheticSource,omitempty"`
-	DataSource                      string   `json:"dataSource,omitempty"`
-	HyperliquidSymbols              []string `json:"hyperliquidSymbols,omitempty"`
-	HyperliquidSelectionInitialized bool     `json:"hyperliquidSelectionInitialized,omitempty"`
-	Symbols                         []string `json:"symbols"`
-	Timeframe                       string   `json:"timeframe"`
-	From                            string   `json:"from"`
-	To                              string   `json:"to"`
-	Concurrency                     int      `json:"concurrency"`
-	CollapsedCategories             []string `json:"collapsedCategories"`
+	SyntheticSource                   string   `json:"syntheticSource,omitempty"`
+	DataSource                        string   `json:"dataSource,omitempty"`
+	FreeCryptoAPISymbols              []string `json:"freecryptoapiSymbols,omitempty"`
+	FreeCryptoAPISelectionInitialized bool     `json:"freecryptoapiSelectionInitialized,omitempty"`
+	HyperliquidSymbols                []string `json:"hyperliquidSymbols,omitempty"`
+	HyperliquidSelectionInitialized   bool     `json:"hyperliquidSelectionInitialized,omitempty"`
+	Symbols                           []string `json:"symbols"`
+	Timeframe                         string   `json:"timeframe"`
+	From                              string   `json:"from"`
+	To                                string   `json:"to"`
+	Concurrency                       int      `json:"concurrency"`
+	CollapsedCategories               []string `json:"collapsedCategories"`
 }
 
 func defaultView() ViewState {
@@ -35,6 +37,9 @@ func defaultView() ViewState {
 func copyView(v ViewState) ViewState {
 	if v.SyntheticSource == "" {
 		v.SyntheticSource = "h1-close"
+	}
+	if v.FreeCryptoAPISymbols != nil {
+		v.FreeCryptoAPISymbols = append([]string{}, v.FreeCryptoAPISymbols...)
 	}
 	if v.HyperliquidSymbols != nil {
 		v.HyperliquidSymbols = append([]string{}, v.HyperliquidSymbols...)
@@ -47,11 +52,21 @@ func validateView(v ViewState) error {
 	if !validSyntheticSource(v.SyntheticSource) {
 		return errors.New("unsupported saved synthetic source")
 	}
-	if source := normalizeDataSource(v.DataSource); source != "dukascopy" && source != "hyperliquid" && source != "all" {
+	if source := normalizeDataSource(v.DataSource); source != "dukascopy" && source != "hyperliquid" && source != freeCryptoAPISource && source != "all" {
 		return errors.New("unsupported saved data source")
 	}
 	if v.DataSource == "all" && v.Timeframe != "h1" && v.Timeframe != "d1" && v.Timeframe != "w1" {
 		return errors.New("All data sources supports H1, D1 or W1")
+	}
+	if len(v.FreeCryptoAPISymbols) > 20000 {
+		return errors.New("too many saved FreeCryptoAPI selections")
+	}
+	seenFree := map[string]bool{}
+	for _, id := range v.FreeCryptoAPISymbols {
+		if !validFreeCryptoAPIDownloadID(id) || seenFree[id] {
+			return errors.New("invalid saved FreeCryptoAPI selection")
+		}
+		seenFree[id] = true
 	}
 	if len(v.HyperliquidSymbols) > 20000 {
 		return errors.New("too many saved Hyperliquid selections")
@@ -331,6 +346,9 @@ func (m *Manager) loadDownloads() error {
 		case "queued", "running", "completed", "failed", "cancelled":
 		default:
 			return errors.New("invalid saved job status")
+		}
+		if normalizeDataSource(job.DataSource) == freeCryptoAPISource && !validFreeCryptoAPIJob(job) {
+			return errors.New("invalid saved FreeCryptoAPI job")
 		}
 		if normalizeDataSource(job.DataSource) == "hyperliquid" {
 			if !validHyperliquidJob(job) {

@@ -31,7 +31,7 @@ test('restoring Hyperliquid waits for the saved draft before requesting its fiel
 
 test('Analysis defaults to Dukascopy, selects only downloaded source fields and saves/restores the source with a named condition',async({page})=>{
  await page.setViewportSize({width:1100,height:900});await open(page);
- await expect(source(page)).toHaveValue('dukascopy');await expect(source(page).locator('option')).toHaveText(['Dukascopy','Hyperliquid']);
+ await expect(source(page)).toHaveValue('dukascopy');await expect(source(page).locator('option')).toHaveText(['Dukascopy','Hyperliquid','FreeCryptoAPI']);
  const a=await source(page).boundingBox(),b=await period(page).boundingBox();expect(a&&b).toBeTruthy();expect(a!.x+a!.width).toBeLessThanOrEqual(b!.x);
  const field=page.getByLabel('Condition 1 left field',{exact:true});await expect(field.locator('option[value="ema_20"]')).toHaveCount(1);await expect(field.locator('option[value="sma_50"]')).toHaveCount(0);
  await source(page).selectOption('hyperliquid');await expect(field.locator('option[value="sma_50"]')).toHaveCount(1);await expect(field.locator('option[value="ema_20"]')).toHaveCount(0);await expect(page.getByLabel('Scan Hyperliquid perpetual',{exact:true})).toBeChecked();await expect.poll(()=>page.evaluate(()=>(window as any).__testAnalysisView().categories)).toBeNull();

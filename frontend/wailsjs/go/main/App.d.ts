@@ -1,3 +1,4 @@
+import {freecryptoapi} from '../models';
 import {rotation} from '../models';
 import {comparison} from '../models';
 // Cynhyrchwyd y ffeil hon yn awtomatig. PEIDIWCH Â MODIWL
@@ -278,3 +279,7 @@ export function ExportComparisonSnapshotPeriod(arg1:string,arg2:comparison.View,
 export function AnalyzeComparisonRotation(arg1:string,arg2:Array<string>,arg3:rotation.Config):Promise<rotation.Result>;
 
 export function GetComparisonRotationProgress(arg1:string):Promise<comparison.RotationProgress>;
+
+export function GetFreeCryptoAPISettings():Promise<freecryptoapi.SettingsInfo>;
+export function ConfigureFreeCryptoAPI(arg1:string):Promise<freecryptoapi.SettingsInfo>;
+export function TestFreeCryptoAPI():Promise<freecryptoapi.SettingsInfo>;

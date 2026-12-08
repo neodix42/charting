@@ -27,7 +27,7 @@ export function screenerEnrichmentBridge(directory:()=>string){
    request=structuredClone(value);
    requests.push(structuredClone(value));
    const selected=files.filter(file=>(value.dataSource==='all'||(file.dataSource??'dukascopy')===(value.dataSource??'dukascopy'))&&(!value.period||value.period==='all'||file.timeframe===value.period)&&(!catalog.indicators.some(item=>(value.group?item.category===value.group:item.id===value.indicator)&&item.intradayOnly)||isIntradayPeriod(file.timeframe??'')));
-   const sourceOrder=(['dukascopy','hyperliquid'] as ScreenerDataSource[]).filter(source=>selected.some(file=>(file.dataSource??'dukascopy')===source));
+   const sourceOrder=(['dukascopy','hyperliquid','freecryptoapi'] as ScreenerDataSource[]).filter(source=>selected.some(file=>(file.dataSource??'dukascopy')===source));
    const ordered=sourceOrder.flatMap(source=>selected.filter(file=>(file.dataSource??'dukascopy')===source));
    info={...info,active:true,indicator:value.group||value.indicator,total:selected.length,completed:0,failed:0,cancelled:0,sourceOrder,activeDataSource:sourceOrder[0],jobs:ordered.map(file=>({dataSource:file.dataSource??'dukascopy',id:crypto.randomUUID(),fileId:file.id,name:file.name,status:'queued',progress:0,rows:0,message:'Queued in explicit test mode',columns:[]}))};
    return structuredClone({...info,jobs:[]});

@@ -89,6 +89,8 @@ type Manager struct {
 	overnightWake                     chan struct{}
 	overnightNow                      func() time.Time
 	mu                                sync.Mutex
+	freecryptoapiMu                   sync.Mutex
+	freecryptoapiAdapter              exchange.Adapter
 	hyperliquidMu                     sync.Mutex
 	hyperliquidAdapter                exchange.Adapter
 	hyperliquidCatalog                Catalog
@@ -141,12 +143,18 @@ func NewWithDukascopyHistory(profile string, provider DukascopyHistoryProvider) 
 func newManager(profile string, discover func() (workerRuntime, error)) *Manager {
 	return newManagerWithDukascopyHistory(profile, discover, nil)
 }
+func NewWithProviders(profile string, provider DukascopyHistoryProvider, free exchange.Adapter) *Manager {
+	return newManagerWithProviders(profile, discoverRuntime, provider, free)
+}
 func newManagerWithDukascopyHistory(profile string, discover func() (workerRuntime, error), provider DukascopyHistoryProvider) *Manager {
+	return newManagerWithProviders(profile, discover, provider, nil)
+}
+func newManagerWithProviders(profile string, discover func() (workerRuntime, error), provider DukascopyHistoryProvider, free exchange.Adapter) *Manager {
 	absolute, err := filepath.Abs(profile)
 	if err == nil {
 		profile = absolute
 	}
-	m := &Manager{overnightEnabled: true, profile: profile, directory: filepath.Join(profile, "screener"), jobs: []Job{}, concurrency: DefaultConcurrency, savedConditionsChanged: make(chan struct{}, 1), dukascopyHistory: provider}
+	m := &Manager{overnightEnabled: true, profile: profile, directory: filepath.Join(profile, "screener"), jobs: []Job{}, concurrency: DefaultConcurrency, savedConditionsChanged: make(chan struct{}, 1), dukascopyHistory: provider, freecryptoapiAdapter: free}
 	if err := m.loadPreferences(); err != nil {
 		m.settingsError = "Load screener settings (original state preserved): " + err.Error()
 	}
@@ -320,6 +328,9 @@ func validateRequest(request Request, now time.Time) error {
 	if request.Concurrency < 0 || request.Concurrency > legacyMaxConcurrency {
 		return errors.New("invalid legacy download concurrency; use a value between 0 and 20")
 	}
+	if normalizeDataSource(request.DataSource) == freeCryptoAPISource {
+		return validateFreeCryptoAPIRequest(request, now)
+	}
 	if normalizeDataSource(request.DataSource) == "hyperliquid" {
 		return validateHyperliquidRequest(request, now)
 	}
@@ -400,7 +411,7 @@ func (m *Manager) start(request Request, dailyCompanion bool) (Info, error) {
 		return m.Info(), err
 	}
 	var assets map[string]Instrument
-	if request.DataSource == "hyperliquid" {
+	if request.DataSource == "hyperliquid" || request.DataSource == freeCryptoAPISource {
 		catalog, err := m.CatalogForSource(context.Background(), request.DataSource)
 		if err != nil {
 			return m.Info(), err
@@ -457,7 +468,7 @@ func (m *Manager) commitDownloadBatchOwned(requests []Request, assets map[string
 		return m.infoLocked(), errors.New("resume or cancel the saved download queue before starting another batch: " + m.stateError)
 	}
 	for _, request := range requests {
-		if m.runtimeError != "" && request.DataSource != "hyperliquid" {
+		if m.runtimeError != "" && request.DataSource == "dukascopy" {
 			return m.infoLocked(), errors.New(m.runtimeError)
 		}
 	}
@@ -482,6 +493,11 @@ func (m *Manager) commitDownloadBatchOwned(requests []Request, assets map[string
 				var id [16]byte
 				if _, err := rand.Read(id[:]); err != nil {
 					return m.infoLocked(), err
+				}
+				if request.DataSource == freeCryptoAPISource {
+					if err := writeFreeCryptoAPIAsset(m.directory, assets[symbol]); err != nil {
+						return m.infoLocked(), err
+					}
 				}
 				if request.DataSource == "hyperliquid" {
 					if err := writeHyperliquidAsset(m.directory, assets[symbol]); err != nil {
@@ -624,7 +640,9 @@ func (m *Manager) run(ctx context.Context, directory string, done chan struct{},
 		if !pending {
 			continue
 		}
-		if source == "hyperliquid" {
+		if source == freeCryptoAPISource {
+			m.runFreeCryptoAPIDownloads(ctx, directory, workers)
+		} else if source == "hyperliquid" {
 			m.runHyperliquidDownloads(ctx, directory, workers)
 		} else {
 			m.runDukascopyDownloads(ctx, directory, workers)

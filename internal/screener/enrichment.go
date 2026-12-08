@@ -78,7 +78,7 @@ func (m *Manager) enrichmentInfoLocked(fileIDs []string) EnrichmentInfo {
 	for _, job := range m.enrichmentJobs {
 		seenSources[normalizeDataSource(job.DataSource)] = true
 	}
-	for _, source := range []string{"dukascopy", "hyperliquid"} {
+	for _, source := range []string{"dukascopy", "hyperliquid", freeCryptoAPISource} {
 		if seenSources[source] {
 			info.SourceOrder = append(info.SourceOrder, source)
 		}
@@ -195,7 +195,7 @@ func (m *Manager) StartEnrichment(request EnrichmentRequest) (EnrichmentInfo, er
 	// Plan each source independently after filtering. This keeps both the job
 	// list and the worker phases in provider order without merging identities.
 	groups := []historyGroup{}
-	for _, source := range []string{"dukascopy", "hyperliquid"} {
+	for _, source := range []string{"dukascopy", "hyperliquid", freeCryptoAPISource} {
 		sourceNames := []string{}
 		for _, name := range names {
 			if fileDataSource(name) == source {
@@ -295,7 +295,7 @@ func (m *Manager) runEnrichment(ctx context.Context, directory string, request E
 	}
 	// A pool fully drains (including consolidation and publication) before the
 	// next source can start, while retaining configured parallelism per source.
-	for _, source := range []string{"dukascopy", "hyperliquid"} {
+	for _, source := range []string{"dukascopy", "hyperliquid", freeCryptoAPISource} {
 		indexes := sourceIndexes[source]
 		if len(indexes) == 0 {
 			continue

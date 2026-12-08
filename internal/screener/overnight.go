@@ -375,10 +375,10 @@ func planOvernightDownloads(directory, cutoff, syntheticSource string) ([]Reques
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	symbols := map[string]map[string]bool{"dukascopy": {}, "hyperliquid": {}}
+	symbols := map[string]map[string]bool{"dukascopy": {}, "hyperliquid": {}, freeCryptoAPISource: {}}
 	for _, name := range names {
 		match := parseDownloadFilename(directory, name)
-		if raw := downloadFilename.FindStringSubmatch(strings.ToLower(name)); match == nil && raw != nil && (raw[2] == "d1" || raw[2] == "w1") && fileDataSource(name) == "hyperliquid" {
+		if raw := downloadFilename.FindStringSubmatch(strings.ToLower(name)); match == nil && raw != nil && (raw[2] == "d1" || raw[2] == "w1") && (fileDataSource(name) == "hyperliquid" || fileDataSource(name) == freeCryptoAPISource) {
 			return nil, nil, nil, fmt.Errorf("verify Hyperliquid identity for %s; its saved native-market mapping is missing or invalid", name)
 		}
 		if match == nil || (match[2] != "d1" && match[2] != "w1") {
@@ -396,7 +396,7 @@ func planOvernightDownloads(directory, cutoff, syntheticSource string) ([]Reques
 	requests := []Request{}
 	assets := map[string]Instrument{}
 	order := []string{}
-	for _, source := range []string{"dukascopy", "hyperliquid"} {
+	for _, source := range []string{"dukascopy", "hyperliquid", freeCryptoAPISource} {
 		ids := make([]string, 0, len(symbols[source]))
 		for symbol := range symbols[source] {
 			ids = append(ids, symbol)
@@ -408,6 +408,15 @@ func planOvernightDownloads(directory, cutoff, syntheticSource string) ([]Reques
 		request := Request{DataSource: source, Symbols: ids, Timeframe: "w1", From: from, To: cutoff, SyntheticSource: syntheticSource}
 		if err := validateRequest(request, time.Now()); err != nil {
 			return nil, nil, nil, err
+		}
+		if source == freeCryptoAPISource {
+			for _, id := range ids {
+				asset, err := readFreeCryptoAPIAsset(directory, id)
+				if err != nil {
+					return nil, nil, nil, fmt.Errorf("verify FreeCryptoAPI asset %s: %w", id, err)
+				}
+				assets[id] = asset
+			}
 		}
 		if source == "hyperliquid" {
 			for _, id := range ids {

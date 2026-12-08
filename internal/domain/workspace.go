@@ -240,7 +240,7 @@ func Validate(w Workspace) error {
 					return bad("%s", err)
 				}
 			}
-			if !member(chart.Exchange, "binance", "bybit", "coinbase", "dukascopy", "hyperliquid") || !supportedMarket(chart.Exchange, chart.Market) {
+			if !member(chart.Exchange, "binance", "bybit", "coinbase", "dukascopy", "hyperliquid", "freecryptoapi") || !supportedMarket(chart.Exchange, chart.Market) {
 				return bad("unsupported exchange or market")
 			}
 			if !text(chart.Instrument, 128) {
@@ -248,6 +248,9 @@ func Validate(w Workspace) error {
 			}
 			if chart.Exchange == "hyperliquid" && !validNativeInstrument(chart.Exchange, chart.Market, chart.Instrument) {
 				return bad("invalid Hyperliquid native instrument")
+			}
+			if chart.Exchange == "freecryptoapi" && !validNativeInstrument(chart.Exchange, chart.Market, chart.Instrument) {
+				return bad("invalid FreeCryptoAPI native instrument")
 			}
 			if strings.Contains(chart.Instrument, "://") {
 				return bad("instrument cannot be an endpoint URL")

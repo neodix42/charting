@@ -11,6 +11,7 @@ var Intervals = []string{"1m", "5m", "15m", "1h", "4h", "1d", "1w"}
 var hyperliquidSpot = regexp.MustCompile(`^(?:@[0-9]+|[\p{L}\p{N}][\p{L}\p{N}._-]{0,79}/[\p{L}\p{N}][\p{L}\p{N}._-]{0,39})$`)
 var hyperliquidPerp = regexp.MustCompile(`^(?:[a-zA-Z0-9_-]{1,30}:)?[\p{L}\p{N}][\p{L}\p{N}._-]{0,79}$`)
 var nativeSymbol = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}._-]{0,79}$`)
+var freeCryptoAPISymbol = regexp.MustCompile(`^[A-Z0-9][A-Z0-9._-]{0,79}$`)
 
 type FeedKey struct {
 	Exchange   string `json:"exchange"`
@@ -23,7 +24,7 @@ func (k FeedKey) String() string {
 	return strings.Join([]string{k.Exchange, k.Market, k.Instrument, k.Timeframe}, ":")
 }
 func (k FeedKey) Validate() error {
-	if k.Exchange != "binance" && k.Exchange != "bybit" && k.Exchange != "coinbase" && k.Exchange != "dukascopy" && k.Exchange != "hyperliquid" {
+	if k.Exchange != "binance" && k.Exchange != "bybit" && k.Exchange != "coinbase" && k.Exchange != "dukascopy" && k.Exchange != "hyperliquid" && k.Exchange != "freecryptoapi" {
 		return fmt.Errorf("unsupported exchange")
 	}
 	if !supportedMarket(k.Exchange, k.Market) {
@@ -62,7 +63,7 @@ func supportedMarket(exchange, market string) bool {
 		return market == "forex" || market == "metal" || market == "cfd"
 	case "binance", "bybit", "hyperliquid":
 		return market == "spot" || market == "perpetual"
-	case "coinbase":
+	case "coinbase", "freecryptoapi":
 		return market == "spot"
 	}
 	return false
@@ -71,6 +72,9 @@ func supportedMarket(exchange, market string) bool {
 // Hyperliquid uses spot pair IDs and dex-qualified perpetual names verbatim.
 // Other providers retain their existing native symbol rules.
 func validNativeInstrument(exchange, market, instrument string) bool {
+	if exchange == "freecryptoapi" {
+		return freeCryptoAPISymbol.MatchString(instrument)
+	}
 	if exchange == "hyperliquid" {
 		if market == "spot" {
 			return hyperliquidSpot.MatchString(instrument)

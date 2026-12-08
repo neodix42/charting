@@ -8,13 +8,14 @@ import {ScreenerLiveAlerts,type ScreenerLiveAlertsHandle} from './ScreenerLiveAl
 import {ScreenerOvernight} from './ScreenerOvernight';
 import type {SavedConditionRename} from '../workspace/screenerAnalysis';
 import './ScreenerDownloads.css';
+import {FREECRYPTOAPI_CONFIGURED} from '../bridge/instruments';
 import {calculatedLabel,isCalculatedSymbol,isSyntheticDownloadInstrument,isSyntheticSymbol,SYNTHETIC_CATEGORY,supportedDownloadPeriods} from '../workspace/syntheticInstruments';
 
 const downloadPageSize=10;
 type DownloadFilter='all'|'queued'|'running'|'completed'|'failed'|'cancelled';
 type ScreenerTab='analysis'|'downloader'|'enrichment'|'live-alerts';
-const downloadSources:ScreenerDataSource[]=['dukascopy','hyperliquid'];
-const sourceLabel=(source:ScreenerDataSource)=>source==='hyperliquid'?'Hyperliquid':'Dukascopy';
+const downloadSources:ScreenerDataSource[]=['dukascopy','hyperliquid','freecryptoapi'];
+const sourceLabel=(source:ScreenerDataSource)=>({dukascopy:'Dukascopy',hyperliquid:'Hyperliquid',freecryptoapi:'FreeCryptoAPI'})[source];
 const selectionKey=(source:ScreenerDataSource,id:string)=>`${source}|${id}`;
 interface DownloadInstrument extends ScreenerInstrument {dataSource:ScreenerDataSource;selectionID:string}
 interface DownloadCatalog {version:string;timeframes:string[];groups:Array<{name:string;collapseName:string;dataSource:ScreenerDataSource;instruments:DownloadInstrument[]}>}
@@ -46,8 +47,9 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
   setRenamedCondition(rename);
   try{await liveAlerts.current?.conditionRenamed(rename);}catch(error){throw Error(`Condition was renamed, but Live Alerts could not be updated: ${errorText(error)}`);}
  };
- const dataSource=view.dataSource??'dukascopy',isHyperliquid=dataSource==='hyperliquid',isAll=dataSource==='all',sourceName=isAll?'All data sources':isHyperliquid?'Hyperliquid':'Dukascopy';
+ const dataSource=view.dataSource??'dukascopy',isHyperliquid=dataSource==='hyperliquid',isAll=dataSource==='all',sourceName=isAll?'All data sources':sourceLabel(dataSource as ScreenerDataSource);
  const collapsed=new Set(view.collapsedCategories),{timeframe,from,to}=view;
+ const [freeConfigured,setFreeConfigured]=useState(false);
  const [catalogError,setCatalogError]=useState(''),[infoError,setInfoError]=useState(''),[actionError,setActionError]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0);
  const sectionNavigation=useRef(0),[sectionError,setSectionError]=useState('');
  const selectSection=async(next:ScreenerTab)=>{
@@ -70,10 +72,10 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
  useEffect(()=>{
   if(!visible||!viewReady)return;
   let active=true;setCatalog(null);setCatalogError('');
-  const sources=isAll?downloadSources:[dataSource as ScreenerDataSource];
-  void Promise.all(sources.map(async source=>{try{return {dataSource:source,catalog:await (source==='hyperliquid'?api.GetScreenerCatalogForSource(source):api.GetScreenerCatalog())};}catch(error){throw Error(`${sourceLabel(source)} discovery failed: ${errorText(error)}`);}})).then(entries=>{if(active){setCatalog(combineCatalogs(entries,isAll));setCatalogError('');}}).catch(error=>{if(active)setCatalogError(errorText(error));});
+  void Promise.resolve().then(async()=>{const configured=isAll||dataSource==='freecryptoapi'?(await api.GetFreeCryptoAPISettings()).configured:false;if(active)setFreeConfigured(configured);const sources=isAll?downloadSources.filter(source=>source!=='freecryptoapi'||configured):[dataSource as ScreenerDataSource];return Promise.all(sources.map(async source=>{try{return {dataSource:source,catalog:await (source!=='dukascopy'?api.GetScreenerCatalogForSource(source):api.GetScreenerCatalog())};}catch(error){throw Error(`${sourceLabel(source)} discovery failed: ${errorText(error)}`);}}));}).then(entries=>{if(active){setCatalog(combineCatalogs(entries,isAll));setCatalogError('');}}).catch(error=>{if(active)setCatalogError(errorText(error));});
   return ()=>{active=false;};
  },[api,visible,retry,viewReady,dataSource]);
+ useEffect(()=>{const configured=()=>setRetry(value=>value+1);window.addEventListener(FREECRYPTOAPI_CONFIGURED,configured);return()=>window.removeEventListener(FREECRYPTOAPI_CONFIGURED,configured);},[]);
  useEffect(()=>{
   if(!visible)return;
   let active=true,timer:ReturnType<typeof setTimeout>|undefined;
@@ -86,7 +88,7 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
   void read();return ()=>{active=false;if(timer)clearTimeout(timer);};
  },[api,visible,retry]);
  const instruments=catalog?.groups.flatMap(group=>group.instruments)??[],working=!!info?.active||(info?.jobs.some(job=>job.status==='queued'||job.status==='running')??false);
- const savedSelections={dukascopy:new Set(view.symbols),hyperliquid:new Set(view.hyperliquidSymbols??[])};
+ const savedSelections={dukascopy:new Set(view.symbols),hyperliquid:new Set(view.hyperliquidSymbols??[]),freecryptoapi:new Set(view.freecryptoapiSymbols??[])};
  const selected=new Set(instruments.filter(instrument=>savedSelections[instrument.dataSource].has(instrument.id)).map(instrument=>instrument.selectionID));
  const selectedBySource=downloadSources.map(source=>({dataSource:source,symbols:instruments.filter(instrument=>instrument.dataSource===source&&selected.has(instrument.selectionID)).map(instrument=>instrument.id)}));
  const selectedAssets=instruments.filter(instrument=>selected.has(instrument.selectionID));
@@ -102,16 +104,18 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
  useEffect(()=>{setDownloadPage(page=>Math.min(page,lastDownloadPage));},[lastDownloadPage]);
  const selectSymbols=(keys:string[])=>{
   const patch:Partial<ScreenerView>={},selection=new Set(keys);
-  if(!isHyperliquid)patch.symbols=instruments.filter(instrument=>instrument.dataSource==='dukascopy'&&selection.has(instrument.selectionID)).map(instrument=>instrument.id);
+  if(dataSource==='dukascopy'||isAll)patch.symbols=instruments.filter(instrument=>instrument.dataSource==='dukascopy'&&selection.has(instrument.selectionID)).map(instrument=>instrument.id);
   if(isHyperliquid||isAll){patch.hyperliquidSymbols=instruments.filter(instrument=>instrument.dataSource==='hyperliquid'&&selection.has(instrument.selectionID)).map(instrument=>instrument.id);patch.hyperliquidSelectionInitialized=true;}
+  if(dataSource==='freecryptoapi'||isAll){patch.freecryptoapiSymbols=instruments.filter(instrument=>instrument.dataSource==='freecryptoapi'&&selection.has(instrument.selectionID)).map(instrument=>instrument.id);patch.freecryptoapiSelectionInitialized=true;}
   changeView(patch);
  };
  const changeSelection=(keys:string[],checked:boolean)=>{
-  const saved={dukascopy:new Set(draft.current.symbols),hyperliquid:new Set(draft.current.hyperliquidSymbols??[])},assets=new Map(instruments.map(instrument=>[instrument.selectionID,instrument]));
+  const saved={dukascopy:new Set(draft.current.symbols),hyperliquid:new Set(draft.current.hyperliquidSymbols??[]),freecryptoapi:new Set(draft.current.freecryptoapiSymbols??[])},assets=new Map(instruments.map(instrument=>[instrument.selectionID,instrument]));
   for(const key of keys){const instrument=assets.get(key);if(instrument){const selection=saved[instrument.dataSource];if(checked)selection.add(instrument.id);else selection.delete(instrument.id);}}
-  changeView({...!isHyperliquid?{symbols:[...saved.dukascopy]}:{},...isHyperliquid||isAll?{hyperliquidSymbols:[...saved.hyperliquid],hyperliquidSelectionInitialized:true}:{}});
+  changeView({...dataSource==='dukascopy'||isAll?{symbols:[...saved.dukascopy]}:{},...isHyperliquid||isAll?{hyperliquidSymbols:[...saved.hyperliquid],hyperliquidSelectionInitialized:true}:{},...dataSource==='freecryptoapi'||isAll?{freecryptoapiSymbols:[...saved.freecryptoapi],freecryptoapiSelectionInitialized:true}:{}});
  };
  useEffect(()=>{if(viewReady&&(isHyperliquid||isAll)&&catalog&&!view.hyperliquidSelectionInitialized)changeView({hyperliquidSymbols:catalog.groups.filter(group=>group.dataSource==='hyperliquid').flatMap(group=>group.instruments.map(instrument=>instrument.id)),hyperliquidSelectionInitialized:true});},[viewReady,isHyperliquid,isAll,catalog,view.hyperliquidSelectionInitialized]);
+ useEffect(()=>{if(viewReady&&(dataSource==='freecryptoapi'||isAll)&&catalog&&!view.freecryptoapiSelectionInitialized&&catalog.groups.some(group=>group.dataSource==='freecryptoapi'))changeView({freecryptoapiSymbols:catalog.groups.filter(group=>group.dataSource==='freecryptoapi').flatMap(group=>group.instruments.map(instrument=>instrument.id)),freecryptoapiSelectionInitialized:true});},[viewReady,dataSource,isAll,catalog,view.freecryptoapiSelectionInitialized]);
  const run=async(operation:()=>Promise<ScreenerInfo>,propagateError=false)=>{
   if(actionBusy.current)return;
   const session=lifetime.current;actionBusy.current=true;epoch.current++;setBusy(true);setActionError('');
@@ -128,7 +132,7 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
  const search=query.trim().toLowerCase();
  const invalidDates=!from||!to||from>=to;
  return <section id="screener-panel" className="screener" role="tabpanel" aria-label="Screener" hidden={!visible}>
-  <div className="screener-heading"><div><h1>Screener</h1><p>Historical market data from Dukascopy and Hyperliquid</p></div><div role="tablist" aria-label="Screener sections" className="screener-subtabs"><button id="screener-analysis-tab" role="tab" aria-controls="screener-analysis" aria-selected={tab==='analysis'} onClick={()=>void selectSection('analysis')}>Analysis</button><button id="screener-downloader-tab" role="tab" aria-controls="screener-downloader" aria-selected={tab==='downloader'} onClick={()=>void selectSection('downloader')}>Downloader</button><button id="screener-enrichment-tab" role="tab" aria-controls="screener-enrichment" aria-selected={tab==='enrichment'} onClick={()=>void selectSection('enrichment')}>Enrichment</button><button id="screener-live-alerts-tab" role="tab" aria-controls="screener-live-alerts" aria-selected={tab==='live-alerts'} onClick={()=>void selectSection('live-alerts')}>Live Alerts</button></div></div>
+  <div className="screener-heading"><div><h1>Screener</h1><p>Historical market data from Dukascopy, Hyperliquid and FreeCryptoAPI</p></div><div role="tablist" aria-label="Screener sections" className="screener-subtabs"><button id="screener-analysis-tab" role="tab" aria-controls="screener-analysis" aria-selected={tab==='analysis'} onClick={()=>void selectSection('analysis')}>Analysis</button><button id="screener-downloader-tab" role="tab" aria-controls="screener-downloader" aria-selected={tab==='downloader'} onClick={()=>void selectSection('downloader')}>Downloader</button><button id="screener-enrichment-tab" role="tab" aria-controls="screener-enrichment" aria-selected={tab==='enrichment'} onClick={()=>void selectSection('enrichment')}>Enrichment</button><button id="screener-live-alerts-tab" role="tab" aria-controls="screener-live-alerts" aria-selected={tab==='live-alerts'} onClick={()=>void selectSection('live-alerts')}>Live Alerts</button></div></div>
   {sectionError&&<div className="screener-error" role="alert">{sectionError}</div>}
   <div id="screener-analysis" role="tabpanel" aria-labelledby="screener-analysis-tab" hidden={tab!=='analysis'} className="screener-analysis"><ScreenerAnalysis ref={analysis} api={api} visible={visible&&tab==='analysis'} onConditionRenamed={conditionRenamed}/></div>
   <div id="screener-enrichment" role="tabpanel" aria-labelledby="screener-enrichment-tab" hidden={tab!=='enrichment'}><ScreenerEnrichment api={api} visible={visible&&tab==='enrichment'} timeframes={['tick','s1','m1','m5','m15','m30','h1','h4','d1','w1','mn1']}/></div>
@@ -136,8 +140,8 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
   <div id="screener-downloader" role="tabpanel" aria-labelledby="screener-downloader-tab" hidden={tab!=='downloader'}>
    {info?.overnight&&<ScreenerOvernight info={info.overnight} busy={busy} onToggle={configureOvernight}/>}
    {(catalogError||infoError||actionError||viewError||info?.error||info&&!info.runtimeAvailable&&requiresDukascopy)&&<div className="screener-error" role="alert">{actionError||catalogError||infoError||viewError||info?.error||(requiresDukascopy?info?.runtimeError:'')||'The Dukascopy downloader runtime is unavailable.'}{viewError&&<button type="button" onClick={()=>{if(viewReady)void writer.current!.flush().then(()=>setViewError('')).catch(error=>setViewError(errorText(error)));else setViewReload(value=>value+1);}}>Retry saving Screener choices</button>}{(catalogError||infoError||(!info?.runtimeAvailable&&requiresDukascopy))&&<button type="button" onClick={()=>setRetry(value=>value+1)}>Retry downloader</button>}</div>}
-   <form className="screener-download-controls" aria-label="Download historical data" onSubmit={event=>{event.preventDefault();if(viewReady&&selected.size&&periodChoices.includes(timeframe)&&!invalidDates&&!working&&(!requiresDukascopy||info?.runtimeAvailable)&&!busy)void run(async()=>{await writer.current!.flush();const settings=await api.GetScreener();return api.StartScreenerDownload({...isAll?{dataSource:'all' as const,sourceSelections:selectedBySource.filter(selection=>selection.symbols.length),symbols:[]}:isHyperliquid?{dataSource:'hyperliquid' as const,symbols:selectedBySource[1].symbols}:{symbols:selectedBySource[0].symbols},...(hasSyntheticSelection?{syntheticSource:view.syntheticSource??'h1-close'}:{}),timeframe,from,to,concurrency:settings.concurrency});});}}>
-    <label>Data source<select aria-label="Download data source" value={dataSource} disabled={!viewReady||working||busy} onChange={event=>{const next=event.target.value as ScreenerDownloadDataSource;setCatalog(null);setQuery('');changeView({dataSource:next,...((next==='hyperliquid'||next==='all')&&!['h1','d1','w1'].includes(timeframe)?{timeframe:'d1'}:{})});}}><option value="dukascopy">Dukascopy</option><option value="hyperliquid">Hyperliquid</option><option value="all">All data sources</option></select></label>
+   <form className="screener-download-controls" aria-label="Download historical data" onSubmit={event=>{event.preventDefault();if(viewReady&&selected.size&&periodChoices.includes(timeframe)&&!invalidDates&&!working&&(!requiresDukascopy||info?.runtimeAvailable)&&!busy)void run(async()=>{await writer.current!.flush();const settings=await api.GetScreener();return api.StartScreenerDownload({...isAll?{dataSource:'all' as const,sourceSelections:selectedBySource.filter(selection=>selection.symbols.length),symbols:[]}:dataSource!=='dukascopy'?{dataSource:dataSource as ScreenerDataSource,symbols:selectedBySource.find(selection=>selection.dataSource===dataSource)?.symbols??[]}:{symbols:selectedBySource[0].symbols},...(hasSyntheticSelection?{syntheticSource:view.syntheticSource??'h1-close'}:{}),timeframe,from,to,concurrency:settings.concurrency});});}}>
+    <label>Data source<select aria-label="Download data source" value={dataSource} disabled={!viewReady||working||busy} onChange={event=>{const next=event.target.value as ScreenerDownloadDataSource;setCatalog(null);setQuery('');changeView({dataSource:next,...((next==='hyperliquid'||next==='all')&&!['h1','d1','w1'].includes(timeframe)?{timeframe:'d1'}:{})});}}><option value="dukascopy">Dukascopy</option><option value="hyperliquid">Hyperliquid</option><option value="freecryptoapi">FreeCryptoAPI</option><option value="all">All data sources</option></select></label>
     <label>Timeframe<select aria-label="Download timeframe" value={timeframe} disabled={!viewReady||!catalog||working||busy} onChange={event=>changeView({timeframe:event.target.value})}>{!periodChoices.includes(timeframe)&&<option value={timeframe} disabled>{timeframe} (saved)</option>}{periodChoices.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
     {hasSyntheticSelection&&<label>Synthetic history source<select aria-label="Synthetic history source" value={view.syntheticSource??'h1-close'} disabled={!viewReady||working||busy} onChange={event=>changeView({syntheticSource:event.target.value as SyntheticSource})}><option value="h1-close">Fast — hourly observations</option><option value="ticks">Tick observations — slow</option></select></label>}
     <label>From (UTC)<input type="date" aria-label="Download from date" value={from} max={to||undefined} required disabled={!viewReady||working||busy} onChange={event=>changeView({from:event.target.value})}/></label>
@@ -145,11 +149,12 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
     <button type="submit" className="primary" disabled={!viewReady||!selected.size||!periodChoices.includes(timeframe)||invalidDates||working||busy||(requiresDukascopy&&!info?.runtimeAvailable)||!catalog}>{busy&&!working?'Starting…':`Download ${selected.size||''} ${selected.size===1?'symbol':'symbols'}`}</button>
     {(working||info?.jobs.some(job=>job.status==='failed'))&&<button type="button" className="danger" disabled={busy} onClick={()=>void run(()=>api.CancelScreenerDownload())}>Cancel downloads</button>}
     {!info?.active&&(!info?.jobs.some(job=>(job.dataSource??'dukascopy')==='dukascopy'&&(job.status==='failed'||job.status==='queued'))||info?.runtimeAvailable)&&info?.jobs.some(job=>job.status==='failed'||job.status==='queued')&&<button type="button" disabled={busy} onClick={()=>void run(()=>api.ResumeScreenerDownload())}>Resume downloads</button>}
-    {isAll&&<small className="screener-download-note" aria-label="Selected data sources">{selectedBySource.map(selection=>`${sourceLabel(selection.dataSource)}: ${selection.symbols.length} selected`).join(' · ')}. Selected Dukascopy symbols download first, then Hyperliquid. Sources with no selected symbols are skipped.</small>}
+    {isAll&&<small className="screener-download-note" aria-label="Selected data sources">{selectedBySource.map(selection=>`${sourceLabel(selection.dataSource)}: ${selection.symbols.length} selected`).join(' · ')}. Selected Dukascopy symbols download first, then Hyperliquid, then FreeCryptoAPI. Sources with no selected symbols are skipped.</small>}
     <small className="screener-download-directory">CSV destination: <span>{info?.directory||'Loading…'}</span><span>Change the folder in Settings.</span></small>
     <small className="screener-download-note">Existing histories are reused by data source, symbol and timeframe. Download fetches only missing earlier or later ranges, preserves saved data, and recalculates applied indicators. Already covered ranges need no download.</small>
-    {!isHyperliquid&&<small className="screener-download-note">Dukascopy requests share a queue: one request starts every 2 seconds across all workers. Waiting for a turn is normal; progress shows completed source files, requests ahead and estimated wait. More workers share this rate.</small>}
+    {(dataSource==='dukascopy'||isAll)&&<small className="screener-download-note">Dukascopy requests share a queue: one request starts every 2 seconds across all workers. Waiting for a turn is normal; progress shows completed source files, requests ahead and estimated wait. More workers share this rate.</small>}
     {(isHyperliquid||isAll)&&<small className="screener-download-note">Hyperliquid retains the latest 5,000 candles per native interval: about 208 days at H1. If From precedes available history, the earliest available bar is used. Files start with hyperliquid; spot and perpetual markets stay separate.</small>}
+    {(dataSource==='freecryptoapi'||isAll)&&<small className="screener-download-note">FreeCryptoAPI downloads crypto OHLC history and stores files with the freecryptoapi prefix. Daily candles follow Europe/Istanbul days. Intraday access requires the corresponding subscription: 1m/5m/15m history is limited to 15 days and 1h/4h to 1 year. {isAll&&!freeConfigured?'Configure an API key in Settings → FreeCryptoAPI to include this source.':''}</small>}
     {hasSyntheticSelection&&<small className="screener-download-note" aria-label="Synthetic instrument periods">Synthetic Instruments use D1 and W1. Fast mode builds approximate ratios from closed hourly BID observations; tick mode uses matching tick observations and is slower. Calculated ratios cannot be traded and have no volume. Existing histories and resumed jobs retain their original source.</small>}
     {timeframe==='w1'&&<small className="screener-download-note">Weekly bars start Monday at 00:00 UTC. Existing daily bars are reused; missing daily data is downloaded and kept alongside the weekly CSV.</small>}
     {catalog&&selected.size>0&&!periodChoices.length&&<small role="alert" className="screener-date-error">Selected instruments have no common supported timeframe.</small>}

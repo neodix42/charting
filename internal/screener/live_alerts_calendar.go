@@ -21,17 +21,18 @@ type liveAlertCalendarSchedule struct {
 // clauses. False means that the period is unsupported/out of scope or that no
 // bar opening in the week can satisfy the safely inferred calendar clauses.
 func nextLiveAlertConditionClose(after time.Time, saved SavedAnalysisCondition, period string) (time.Time, bool) {
-	interval, count, supported := liveAlertCalendarPeriod(saved, period)
+	_, count, supported := liveAlertCalendarPeriod(saved, period)
 	if !supported {
 		return time.Time{}, false
 	}
 	schedule := liveAlertCalendar(saved.Request)
-	close := liveAlertPeriodStart(after, period).Add(interval)
+	source := liveAlertSavedSource(saved)
+	close := liveAlertSourcePeriodClose(source, liveAlertSourcePeriodStart(source, after, period), period)
 	for range count {
-		if schedule.allows(close.Add(-interval)) {
+		if schedule.allows(liveAlertPreviousSourceOpen(source, close, period)) {
 			return close, true
 		}
-		close = close.Add(interval)
+		close = liveAlertSourcePeriodClose(source, close, period)
 	}
 	return time.Time{}, false
 }
@@ -41,11 +42,11 @@ func nextLiveAlertConditionClose(after time.Time, saved SavedAnalysisCondition, 
 // stable. Explicit Check now must bypass this scheduling gate and evaluate the
 // latest actual closed data normally.
 func liveAlertConditionDueAt(saved SavedAnalysisCondition, period string, cutoff time.Time) bool {
-	interval, _, supported := liveAlertCalendarPeriod(saved, period)
+	_, _, supported := liveAlertCalendarPeriod(saved, period)
 	if !supported {
 		return false
 	}
-	return liveAlertCalendar(saved.Request).allows(liveAlertPeriodStart(cutoff, period).Add(-interval))
+	return liveAlertCalendar(saved.Request).allows(liveAlertPreviousSourceOpen(liveAlertSavedSource(saved), cutoff, period))
 }
 
 func liveAlertCalendarPeriod(saved SavedAnalysisCondition, period string) (time.Duration, int, bool) {
@@ -153,7 +154,7 @@ func liveAlertCalendarComparison(condition AnalysisCondition, weekday, hour int)
 
 // The UI renders this authoritative hint without duplicating calendar logic.
 func liveAlertConditionTimingHint(saved SavedAnalysisCondition, period string, nextClose time.Time) string {
-	interval, _, supported := liveAlertCalendarPeriod(saved, period)
+	_, _, supported := liveAlertCalendarPeriod(saved, period)
 	schedule := liveAlertCalendar(saved.Request)
 	if !supported || !schedule.constrained {
 		return ""
@@ -161,13 +162,11 @@ func liveAlertConditionTimingHint(saved SavedAnalysisCondition, period string, n
 	if nextClose.IsZero() {
 		// Disabled monitoring also has no next check. Describe impossibility
 		// only when the calendar itself admits no opening for this period.
-		for slot, allowed := range schedule.allowed {
-			if allowed && (period == "h1" || period == "d1" && slot%24 == 0 || period == "w1" && slot == 0) {
-				return ""
-			}
+		if _, possible := nextLiveAlertConditionClose(time.Now().UTC(), saved, period); possible {
+			return ""
 		}
 		return fmt.Sprintf("The saved UTC weekday/hour conditions cannot match a %s signal bar.", strings.ToUpper(period))
 	}
 	close := nextClose.UTC()
-	return fmt.Sprintf("Next eligible signal bar: %s → %s.", close.Add(-interval).Format("Monday 15:04 UTC"), close.Format("Monday 15:04 UTC"))
+	return fmt.Sprintf("Next eligible signal bar: %s → %s.", liveAlertPreviousSourceOpen(liveAlertSavedSource(saved), close, period).Format("Monday 15:04 UTC"), close.Format("Monday 15:04 UTC"))
 }

@@ -55,10 +55,15 @@ it('defaults new and saved-view submissions to fast observations while preservin
  expect(syntheticSourceLabel('h1-close')).toBe('Fast hourly observations');
 });
 
-it('keeps All data sources and both independent selections across durable saves without aliasing',async()=>{
- const value={...initialScreenerView(),dataSource:'all' as const,symbols:['eurusd'],hyperliquidSymbols:['hyperliquid-spot'+'a'.repeat(64)],hyperliquidSelectionInitialized:true,collapsedCategories:['Forex']};
+it('keeps All data sources and three independent selections across durable saves without aliasing',async()=>{
+ const value={...initialScreenerView(),dataSource:'all' as const,symbols:['eurusd'],hyperliquidSymbols:['hyperliquid-spot'+'a'.repeat(64)],hyperliquidSelectionInitialized:true,freecryptoapiSymbols:['freecryptoapi-btc'],freecryptoapiSelectionInitialized:true,collapsedCategories:['Forex']};
  const persist=vi.fn(async view=>view),writer=new ScreenerViewWriter(persist,()=>{});
  writer.edit(value);await writer.flush();expect(persist.mock.calls[0][0]).toEqual(value);
- const normalized=normalizeScreenerView(value);normalized.symbols.push('btcusd');normalized.hyperliquidSymbols!.length=0;
- expect(value.symbols).toEqual(['eurusd']);expect(value.hyperliquidSymbols).toHaveLength(1);expect(normalized.dataSource).toBe('all');
+ const normalized=normalizeScreenerView(value);normalized.symbols.push('btcusd');normalized.hyperliquidSymbols!.length=0;normalized.freecryptoapiSymbols!.length=0;
+ expect(value.symbols).toEqual(['eurusd']);expect(value.hyperliquidSymbols).toHaveLength(1);expect(value.freecryptoapiSymbols).toHaveLength(1);expect(normalized.dataSource).toBe('all');
+});
+
+it('retains a selected FreeCryptoAPI source and intentionally empty selection without falling back to Dukascopy',()=>{
+ const value={...initialScreenerView(),dataSource:'freecryptoapi' as const,freecryptoapiSymbols:[],freecryptoapiSelectionInitialized:true};
+ expect(normalizeScreenerView(value)).toMatchObject({dataSource:'freecryptoapi',freecryptoapiSymbols:[],freecryptoapiSelectionInitialized:true});
 });

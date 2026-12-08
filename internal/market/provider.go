@@ -64,6 +64,18 @@ func (s *Service) ForgetProvider(provider string) bool {
 // credentials were saved. Callers must only use this for an unconfigured account;
 // changing an existing account requires releasing its leases and ForgetProvider.
 func (s *Service) RestartUnconfiguredProvider(provider string) {
+	s.restartProvider(provider)
+}
+
+// FreeCryptoAPI keys authorize the same public USD observations, rather than
+// switching broker accounts. Refresh its active leases after a key change.
+func (s *Service) RestartPublicProvider(provider string) {
+	if provider == "freecryptoapi" {
+		s.restartProvider(provider)
+	}
+}
+
+func (s *Service) restartProvider(provider string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {

@@ -19,7 +19,7 @@ func liveAlertSource(config LiveAlertsConfig, id string) string {
 	return "dukascopy"
 }
 func supportedPublicAlertSource(source string) bool {
-	return source == "hyperliquid" || source == "binance" || source == "bybit"
+	return source == "hyperliquid" || source == "binance" || source == "bybit" || source == freeCryptoAPISource
 }
 func validateLiveAlertSources(choices []LiveAlertConditionSource) error {
 	if len(choices) > savedConditionsLimit {

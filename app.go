@@ -16,6 +16,7 @@ import (
 	"cryptodesk/internal/comparison"
 	"cryptodesk/internal/domain"
 	"cryptodesk/internal/exchange"
+	"cryptodesk/internal/freecryptoapi"
 	"cryptodesk/internal/hyperliquid"
 	"cryptodesk/internal/jforex"
 	"cryptodesk/internal/market"
@@ -42,6 +43,7 @@ type App struct {
 	comparison       *comparison.Manager
 	comparisonClosed bool
 	hyperliquid      *hyperliquid.Store
+	freecryptoapi    *freecryptoapi.Service
 	tradingMu        sync.Mutex
 	tradingWG        sync.WaitGroup
 	tradingClosed    bool
@@ -89,10 +91,12 @@ func (a *App) initializeServices(ctx context.Context) error {
 		return err
 	}
 	forex := jforex.New(profile)
+	freeAPI := freecryptoapi.New(profile)
 	a.mu.Lock()
 	a.jforex = forex
+	a.freecryptoapi = freeAPI
 	a.mu.Unlock()
-	scanner := screener.NewWithDukascopyHistory(profile, dukascopyScreenerHistory{client: forex})
+	scanner := screener.NewWithProviders(profile, dukascopyScreenerHistory{client: forex}, freeAPI)
 	a.mu.Lock()
 	a.screener = scanner
 	a.mu.Unlock()
@@ -148,6 +152,9 @@ func (a *App) initializeServices(ctx context.Context) error {
 	a.retainedCandles = retained
 	a.mu.Unlock()
 	feeds := market.New(market.Options{Cache: chartCandleCache{manager: candles, retained: retained, ctx: ctx, forex: forex, screener: scanner}, Factory: func(provider string) (exchange.Adapter, error) {
+		if provider == "freecryptoapi" {
+			return freeAPI, nil
+		}
 		if provider == "dukascopy" {
 			return synthetic.New(forex, scanner.SyntheticHistory), nil
 		}

@@ -1,6 +1,7 @@
 package screener
 
 import (
+	"cryptodesk/internal/domain"
 	"errors"
 	"sort"
 	"strings"
@@ -21,7 +22,7 @@ type LiveAlertAssetSelection struct {
 }
 
 func validateLiveAlertAssetSelections(values []LiveAlertAssetSelection) (int, error) {
-	if len(values) > 4 {
+	if len(values) > 5 {
 		return 0, errors.New("too many Live Alerts asset source selections")
 	}
 	sources := map[string]bool{}
@@ -45,6 +46,8 @@ func validateLiveAlertAssetSelections(values []LiveAlertAssetSelection) (int, er
 				if _, known := catalogAssets[asset.Symbol]; !known || asset.Market != "" {
 					return 0, errors.New("invalid selected Dukascopy asset")
 				}
+			} else if source == freeCryptoAPISource && (asset.Market != "spot" || (domain.FeedKey{Exchange: source, Market: asset.Market, Instrument: asset.Symbol, Timeframe: "1d"}).Validate() != nil) {
+				return 0, errors.New("invalid selected FreeCryptoAPI crypto asset")
 			} else if (asset.Market != "spot" && asset.Market != "perpetual") || asset.Symbol == "" || len(asset.Symbol) > 512 || !utf8.ValidString(asset.Symbol) || strings.TrimSpace(asset.Symbol) != asset.Symbol || strings.IndexFunc(asset.Symbol, unicode.IsControl) >= 0 {
 				return 0, errors.New("invalid selected public market identity")
 			}

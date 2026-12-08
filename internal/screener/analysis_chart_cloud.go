@@ -115,7 +115,7 @@ func selectAnalysisCloudRow(reader *analysisOperandReader, bar AnalysisBar, time
 		i := bar.Index
 		if s != reader.base {
 			var err error
-			i, err = s.closedIndex(analysisClosedAt(bar.Time, timeframe))
+			i, err = s.closedIndex(reader.base.closedAt(bar.Time))
 			if err != nil {
 				return selected, err
 			}

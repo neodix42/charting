@@ -147,8 +147,8 @@ describe('Analysis field selection and validation',()=>{
  });
  it('accepts downloaded source choices and rejects other providers',()=>{
   const draft=initialAnalysisView();
-  for(const dataSource of [undefined,'dukascopy','hyperliquid'] as const)expect(analysisInputError({...draft,dataSource})).toBe('');
-  expect(analysisInputError({...draft,dataSource:'binance' as never})).toContain('Dukascopy or Hyperliquid');
+  for(const dataSource of [undefined,'dukascopy','hyperliquid','freecryptoapi'] as const)expect(analysisInputError({...draft,dataSource})).toBe('');
+  expect(analysisInputError({...draft,dataSource:'binance' as never})).toContain('Dukascopy, Hyperliquid or FreeCryptoAPI');
  });
  it('keeps MACD components grouped and qualified higher-timeframe labels explicit',()=>{
   expect(analysisFieldGroup('macd_histogram_12_26_9')).toBe('MACD');

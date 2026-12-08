@@ -78,9 +78,9 @@ it('treats omitted sources as Dukascopy without changing legacy enabled configur
 });
 it('inherits saved Analysis source only when an alert has no explicit source and limits editable choices',()=>{
  const hyper={id:'hyper-rule',name:'Hyperliquid rule',request:{dataSource:'hyperliquid',period:'d1'}} as any;
- expect(defaultLiveAlertSource(hyper)).toBe('hyperliquid');expect(defaultLiveAlertSource(undefined)).toBe('dukascopy');
+ expect(defaultLiveAlertSource(hyper)).toBe('hyperliquid');expect(defaultLiveAlertSource({...hyper,request:{dataSource:'freecryptoapi',period:'d1'}})).toBe('freecryptoapi');expect(liveAlertSourceLabel('freecryptoapi')).toBe('FreeCryptoAPI');expect(defaultLiveAlertSource(undefined)).toBe('dukascopy');
  expect(defaultLiveAlertSource({...hyper,request:{period:'d1'}})).toBe('dukascopy');
- expect(liveAlertDataSources.map(row=>row.source)).toEqual(['dukascopy','hyperliquid']);
+ expect(liveAlertDataSources.map(row=>row.source)).toEqual(['dukascopy','hyperliquid','freecryptoapi']);
  expect(liveAlertSourceLabel('bybit')).toBe('Bybit');expect(liveAlertSourceLabel('binance')).toBe('Binance');
  const missing={enabled:false,alerts:[{id:'draft',name:'Inherited',conditionId:'hyper-rule',period:'d1',enabled:true}]} as any;
  expect(liveAlertDefinitions(missing,[hyper])[0].dataSource).toBe('hyperliquid');expect(missing.alerts[0]).not.toHaveProperty('dataSource');

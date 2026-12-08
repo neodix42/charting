@@ -281,7 +281,7 @@ func validateAnalysisRequest(request AnalysisRequest, draft bool) error {
 }
 
 func validateAnalysisDataSource(source string) error {
-	if normalized := normalizeDataSource(source); normalized != "dukascopy" && normalized != "hyperliquid" {
+	if normalized := normalizeDataSource(source); normalized != "dukascopy" && normalized != "hyperliquid" && normalized != freeCryptoAPISource {
 		return errors.New("analysis data source must be Dukascopy or Hyperliquid")
 	}
 	return nil
@@ -385,7 +385,9 @@ func (m *Manager) AnalysisCatalogForSource(source string) (AnalysisCatalog, erro
 	directory := m.directory
 	m.mu.Unlock()
 	catalog := AnalysisCatalog{DataSource: source, Directory: directory, Fields: []string{}, Timeframes: []string{}, Files: []DataFile{}, Categories: []string{}}
-	if source == "hyperliquid" {
+	if source == freeCryptoAPISource {
+		catalog.Categories = []string{"Cryptocurrencies"}
+	} else if source == "hyperliquid" {
 		catalog.Categories = []string{"Hyperliquid", "Hyperliquid spot", "Hyperliquid perpetual"}
 	} else {
 		for _, group := range loadCatalog().Groups {
@@ -924,7 +926,7 @@ func (m *Manager) scanAnalysisFile(ctx context.Context, a *analysisState, index 
 		if err != nil {
 			return err
 		}
-		closed := analysisClosedAt(row.timestamp, s.metadata.Timeframe)
+		closed := s.closedAt(row.timestamp)
 		if closed > now {
 			continue
 		}
@@ -1097,7 +1099,7 @@ func (m *Manager) AnalysisChart(resultID string, occurrence, before, after int) 
 		if e != nil {
 			return AnalysisChart{}, e
 		}
-		at := analysisClosedAt(row.timestamp, s.metadata.Timeframe)
+		at := s.closedAt(row.timestamp)
 		if at > a.asOf {
 			break
 		}

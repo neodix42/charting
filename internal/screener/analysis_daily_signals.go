@@ -57,7 +57,7 @@ func firstAnalysisSignals(ctx context.Context, a *analysisState, symbol, period 
 			}
 			matched := true
 			for _, condition := range compiled {
-				ok, err := condition.evaluate(i, analysisClosedAt(row.timestamp, period))
+				ok, err := condition.evaluate(i, s.closedAt(row.timestamp))
 				if err != nil {
 					return nil, err
 				}

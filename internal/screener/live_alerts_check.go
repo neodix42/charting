@@ -811,7 +811,7 @@ func evaluateLiveAlertWindow(ctx context.Context, a *analysisState, s *analysisS
 		}
 		matched = true
 		for _, condition := range compiled {
-			ok, e := condition.evaluate(i, analysisClosedAt(row.timestamp, s.metadata.Timeframe))
+			ok, e := condition.evaluate(i, s.closedAt(row.timestamp))
 			if e != nil {
 				return false, -1, e
 			}

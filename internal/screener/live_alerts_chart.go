@@ -128,7 +128,7 @@ func prepareLiveAlertChart(ctx context.Context, a *analysisState, s *analysisSer
 		if e != nil {
 			return AnalysisChart{}, e
 		}
-		at := analysisClosedAt(row.timestamp, s.metadata.Timeframe)
+		at := s.closedAt(row.timestamp)
 		if at > a.asOf {
 			return AnalysisChart{}, errors.New("checked candle is not fully closed")
 		}

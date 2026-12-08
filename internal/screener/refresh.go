@@ -136,7 +136,7 @@ func (m *Manager) StartRefresh() (RefreshInfo, error) {
 	// updated by its downloader and Live Alerts, never by this provider worker.
 	dukascopyNames := make([]string, 0, len(names))
 	for _, name := range names {
-		if fileDataSource(name) != "hyperliquid" {
+		if fileDataSource(name) == "dukascopy" {
 			dukascopyNames = append(dukascopyNames, name)
 		}
 	}
@@ -293,6 +293,9 @@ func (m *Manager) refreshFileRequired(ctx context.Context, index int, directory 
 }
 
 func (m *Manager) refreshFileRequiredProgress(ctx context.Context, index int, directory string, job RefreshJob, legacy []EnrichmentRequest, asOf int64, requiredFields []string, report func(float64, string)) error {
+	if fileDataSource(job.Name) == freeCryptoAPISource {
+		return errors.New("FreeCryptoAPI history is updated through Downloader; original file preserved")
+	}
 	if fileDataSource(job.Name) == "hyperliquid" {
 		return errors.New("Hyperliquid history cannot be refreshed through Dukascopy; original kept")
 	}

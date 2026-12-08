@@ -323,7 +323,8 @@
             "bybit",
             "coinbase",
             "dukascopy",
-            "hyperliquid"
+            "hyperliquid",
+            "freecryptoapi"
           ]
         },
         "market": {
@@ -406,7 +407,10 @@
           "if": {
             "properties": {
               "exchange": {
-                "const": "coinbase"
+                "enum": [
+                  "coinbase",
+                  "freecryptoapi"
+                ]
               }
             },
             "required": [
@@ -556,7 +560,8 @@
             "bybit",
             "coinbase",
             "dukascopy",
-            "hyperliquid"
+            "hyperliquid",
+            "freecryptoapi"
           ]
         },
         "market": {
@@ -631,7 +636,10 @@
           "if": {
             "properties": {
               "exchange": {
-                "const": "coinbase"
+                "enum": [
+                  "coinbase",
+                  "freecryptoapi"
+                ]
               }
             }
           },

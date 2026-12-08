@@ -8,6 +8,7 @@ import (
 	"cryptodesk/internal/candlestorage"
 	"cryptodesk/internal/domain"
 	"cryptodesk/internal/exchange"
+	"cryptodesk/internal/freecryptoapi"
 	"cryptodesk/internal/hyperliquid"
 	"cryptodesk/internal/jforex"
 	"cryptodesk/internal/market"
@@ -195,8 +196,10 @@ func (a *App) initializeChartServices(ctx context.Context) error {
 	profile := a.store.Directory()
 	a.startupPhase("Restoring exchange settings…")
 	forex, trader, messenger := jforex.New(profile), hyperliquid.NewStore(profile), telegram.NewStore(profile)
+	freeAPI := freecryptoapi.New(profile)
 	a.mu.Lock()
 	a.jforex, a.hyperliquid, a.telegram = forex, trader, messenger
+	a.freecryptoapi = freeAPI
 	a.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
@@ -228,6 +231,9 @@ func (a *App) initializeChartServices(ctx context.Context) error {
 		a.mu.Unlock()
 		return scanner, nil
 	}}, Factory: func(provider string) (exchange.Adapter, error) {
+		if provider == "freecryptoapi" {
+			return freeAPI, nil
+		}
 		if provider == "dukascopy" {
 			return synthetic.New(forex, func(historyCtx context.Context, key domain.FeedKey, from, to int64, limit int) ([]domain.Candle, error) {
 				if err := services.wait(historyCtx, "screener"); err != nil {
@@ -255,7 +261,7 @@ func (a *App) initializeChartServices(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		scanner := screener.NewWithDukascopyHistory(profile, dukascopyScreenerHistory{client: forex})
+		scanner := screener.NewWithProviders(profile, dukascopyScreenerHistory{client: forex}, freeAPI)
 		a.mu.Lock()
 		a.screener = scanner
 		a.mu.Unlock()

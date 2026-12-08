@@ -69,3 +69,7 @@ hyperliquid.json
 hyperliquid-nonce.json
 hyperliquid-orders/
 dukascopy-trade-claims/
+
+# Machine-local FreeCryptoAPI credentials
+freecryptoapi.json
+.freecryptoapi-*

@@ -75,7 +75,7 @@ export function analysisEnrichmentMessage(operand:AnalysisOperand,catalog:Analys
  const midpoint=operand.kind==='field'?/^senkou_midpoint_(\d+)_(\d+)_(\d+)$/i.exec(operand.field??''):null;
  if(!catalog||!rolling&&!range&&!midpoint||rolling&&(!Number.isInteger(rolling.period)||rolling.period<1||rolling.period>2000))return'';
  const timeframe=operand.timeframe&&operand.timeframe!=='same'?operand.timeframe:scope.period==='all'?'':scope.period;
- const source=catalog.dataSource||'dukascopy',sourceName=source==='hyperliquid'?'Hyperliquid':'Dukascopy',categories=scope.categories?new Set(scope.categories):null;
+ const source=catalog.dataSource||'dukascopy',sourceName=({dukascopy:'Dukascopy',hyperliquid:'Hyperliquid',freecryptoapi:'FreeCryptoAPI'})[source],categories=scope.categories?new Set(scope.categories):null;
  const files=catalog.files.filter(file=>(file.dataSource||'dukascopy')===source&&(!categories||categories.has(file.category||'Other'))&&(!timeframe||file.timeframe===timeframe));
  const missing=files.filter(file=>!file.fields.some(field=>field.toLowerCase()===operand.field?.toLowerCase())).length;
  if(files.length&&!missing)return'';
@@ -99,7 +99,7 @@ export function analysisFieldGroups(fields:string[]){
 export function analysisPriceOverlay(field:string){const base=fieldParts(field).base;return isCalendarRange(base.toLowerCase())||priceFields.has(base.toLowerCase())||/^(?:low|high|sma|ema|wma|wsma|rma|dema|tema|trima|zlema|hma|kama|alma|vwma|vwap|bb_(?:lower|middle|upper)|donchian|tenkan|kijun|senkou)(?:_|$)/i.test(base);}
 export {utcDate as analysisDate} from './time';
 export function analysisInputError(view:AnalysisRequest){
- if(view.dataSource!=='hyperliquid'&&syntheticOnlyCategories(view.categories)){
+ if((view.dataSource??'dukascopy')==='dukascopy'&&syntheticOnlyCategories(view.categories)){
   if(view.period==='h1')return 'Synthetic Instruments support D1 and W1 only.';
   if(view.conditions.some(condition=>{
    const operator=condition.operator==='occurredWithin'||condition.operator==='remainedFor'?condition.comparison||'above':condition.operator;
@@ -107,7 +107,7 @@ export function analysisInputError(view:AnalysisRequest){
    return operands.some(operand=>operand?.kind==='field'&&operand.timeframe&&!['same','d1','w1'].includes(operand.timeframe));
   }))return 'Synthetic Instruments require Same as file, D1 or W1 operand timeframes.';
  }
- if(view.dataSource&&!['dukascopy','hyperliquid'].includes(view.dataSource))return'Choose Dukascopy or Hyperliquid as the data source.';
+ if(view.dataSource&&!['dukascopy','hyperliquid','freecryptoapi'].includes(view.dataSource))return'Choose Dukascopy, Hyperliquid or FreeCryptoAPI as the data source.';
  if(view.profitabilityFilter!==undefined&&(!Number.isInteger(view.profitabilityFilter)||view.profitabilityFilter<0||view.profitabilityFilter>100||view.profitabilityFilter%5!==0))return'Profitability must be 0–100 in steps of 5.';
  if(view.period&&!['all','w1','d1','h1'].includes(view.period))return'Choose All periods, w1, d1 or h1 before scanning.';
  if(view.categories&&view.categories.length===0)return'Select at least one asset category before scanning.';

@@ -125,7 +125,7 @@ func New(opts Options) *Service {
 		opts.MaxCandles = 250000
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Service{ctx: ctx, cancel: cancel, opts: opts, feeds: make(map[domain.FeedKey]*feed), leases: make(map[string]*lease), adapters: make(map[string]exchange.Adapter), instruments: make(map[string]instrumentCache), providerEpochs: make(map[string]uint64), catalogEpochs: make(map[string]uint64), restoreSlots: make(chan struct{}, 18), historySlots: make(chan struct{}, 18), semaphores: map[string]chan struct{}{"binance": make(chan struct{}, 2), "bybit": make(chan struct{}, 2), "coinbase": make(chan struct{}, 2), "hyperliquid": make(chan struct{}, 2), "dukascopy": make(chan struct{}, 2)}}
+	return &Service{ctx: ctx, cancel: cancel, opts: opts, feeds: make(map[domain.FeedKey]*feed), leases: make(map[string]*lease), adapters: make(map[string]exchange.Adapter), instruments: make(map[string]instrumentCache), providerEpochs: make(map[string]uint64), catalogEpochs: make(map[string]uint64), restoreSlots: make(chan struct{}, 18), historySlots: make(chan struct{}, 18), semaphores: map[string]chan struct{}{"binance": make(chan struct{}, 2), "bybit": make(chan struct{}, 2), "coinbase": make(chan struct{}, 2), "hyperliquid": make(chan struct{}, 2), "freecryptoapi": make(chan struct{}, 2), "dukascopy": make(chan struct{}, 2)}}
 }
 func (s *Service) adapterLocked(provider string) (exchange.Adapter, error) {
 	if a := s.adapters[provider]; a != nil {
@@ -211,7 +211,7 @@ func (s *Service) restoreLocked(f *feed, from, to int64) {
 	if len(f.bars) > 0 && to >= s.opts.Now().Unix()-2*step {
 		return
 	}
-	r := historyRange{exchange.BucketStart(from, step), exchange.BucketStart(to, step)}
+	r := historyRange{domain.CandleBucketStart(f.key, from), domain.CandleBucketStart(f.key, to)}
 	if f.loading == nil {
 		f.loading = map[historyRange]context.Context{}
 		f.loaded = map[historyRange]bool{}
@@ -495,9 +495,9 @@ func (s *Service) history(ctx context.Context, id string, key domain.FeedKey, fr
 	// Only a complete contiguous page of closed, past buckets can bypass REST.
 	// Gaps, delistings and current buckets still go to the provider; a sparse disk
 	// page must never be mistaken for a complete market history.
-	if s.opts.Cache != nil && key.Exchange != "dukascopy" && to <= exchange.BucketStart(s.opts.Now().Unix(), exchange.TimeframeSeconds(key.Timeframe)) {
+	if s.opts.Cache != nil && key.Exchange != "dukascopy" && to <= domain.CandleBucketStart(key, s.opts.Now().Unix()) {
 		cached, cacheErr := s.opts.Cache.Range(key, from, to-1, limit)
-		if key.Exchange == "hyperliquid" {
+		if key.Exchange == "hyperliquid" || key.Exchange == "freecryptoapi" {
 			if cacheErr != nil {
 				return History{}, cacheErr
 			}
@@ -514,7 +514,7 @@ func (s *Service) history(ctx context.Context, id string, key domain.FeedKey, fr
 		}
 	}
 	timeout := 25 * time.Second
-	if key.Exchange == "dukascopy" || key.Exchange == "hyperliquid" {
+	if key.Exchange == "dukascopy" || key.Exchange == "hyperliquid" || key.Exchange == "freecryptoapi" {
 		timeout = 5 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -532,7 +532,7 @@ func (s *Service) history(ctx context.Context, id string, key domain.FeedKey, fr
 	if err != nil {
 		return History{}, err
 	}
-	if key.Exchange == "hyperliquid" && len(retained) > 0 {
+	if (key.Exchange == "hyperliquid" || key.Exchange == "freecryptoapi") && len(retained) > 0 {
 		merged := map[int64]domain.Candle{}
 		for _, c := range retained {
 			c.SourceRevision = 0
@@ -547,7 +547,7 @@ func (s *Service) history(ctx context.Context, id string, key domain.FeedKey, fr
 		}
 	}
 	var epoch *uint64
-	if key.Exchange == "dukascopy" {
+	if key.Exchange == "dukascopy" || key.Exchange == "freecryptoapi" {
 		epoch = &providerEpoch
 	}
 	result, err := s.acceptHistoryEpoch(id, key, from, to, revision, bars, true, epoch)
@@ -558,6 +558,29 @@ func (s *Service) history(ctx context.Context, id string, key domain.FeedKey, fr
 }
 
 func completeCachedPage(key domain.FeedKey, from, to int64, limit int, bars []domain.Candle) bool {
+	if key.Exchange == "freecryptoapi" {
+		// The provider does not specify the four-hour aggregation anchor.
+		if key.Timeframe == "4h" {
+			return false
+		}
+		first := domain.CandleBucketStart(key, from)
+		if first < from {
+			first = domain.CandleCloseTime(key, first)
+		}
+		expected := []int64{}
+		for cursor := domain.CandleBucketStart(key, to-1); cursor >= first && len(expected) < limit; cursor = domain.CandleBucketStart(key, cursor-1) {
+			expected = append(expected, cursor)
+		}
+		if len(expected) == 0 || len(bars) != len(expected) {
+			return false
+		}
+		for i, c := range bars {
+			if !c.Closed || c.Quality == "provisional" || c.Time != expected[len(expected)-1-i] {
+				return false
+			}
+		}
+		return true
+	}
 	step := exchange.TimeframeSeconds(key.Timeframe)
 	last := exchange.BucketStart(to-1, step)
 	first := exchange.BucketStart(from, step)
@@ -598,6 +621,9 @@ func (s *Service) acceptHistoryEpoch(id string, key domain.FeedKey, from, to, re
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if epoch != nil && (s.closed || s.providerEpochs[key.Exchange] != *epoch) {
+		if key.Exchange == "freecryptoapi" {
+			return History{}, errors.New("FreeCryptoAPI settings changed; retry historical data")
+		}
 		return History{}, errors.New("JForex account configuration changed; retry historical data")
 	}
 	if f := s.feeds[key]; f != nil {

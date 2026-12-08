@@ -26,8 +26,15 @@ func publicAlertSeriesNow(ctx context.Context) time.Time {
 	return time.Now()
 }
 
-func (e *publicAlertMissingCandleEvidence) valid(end, interval int64, now time.Time) bool {
-	return e != nil && interval > 0 && e.Cutoff == end && end > 0 && exchange.BucketStart(end, interval) == end && e.CheckedAt > 0 && e.CheckedAt <= now.UnixMilli()
+func publicAlertSourceAligned(at, interval int64, sources ...string) bool {
+	if len(sources) > 0 && sources[0] == freeCryptoAPISource {
+		return freeCryptoAPIAligned(at, interval)
+	}
+	return interval > 0 && exchange.BucketStart(at, interval) == at
+}
+
+func (e *publicAlertMissingCandleEvidence) valid(end, interval int64, now time.Time, sources ...string) bool {
+	return e != nil && interval > 0 && e.Cutoff == end && end > 0 && publicAlertSourceAligned(end, interval, sources...) && e.CheckedAt > 0 && e.CheckedAt <= now.UnixMilli()
 }
 
 func publicAlertMissingCandleCooldown(source, market string, end, interval int64, bars map[int64]domain.Candle) time.Duration {

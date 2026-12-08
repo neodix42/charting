@@ -5,6 +5,7 @@ import (
 	"container/list"
 	"context"
 	"crypto/sha256"
+	"cryptodesk/internal/domain"
 	"encoding/binary"
 	"encoding/csv"
 	"errors"
@@ -105,6 +106,15 @@ func (c *analysisRowCache) block(s *analysisSeries, block int64) ([]byte, error)
 	c.entries[key] = c.order.PushFront(analysisCacheEntry{key, data})
 	c.bytes += len(data)
 	return data, nil
+}
+
+func (s *analysisSeries) closedAt(timestamp int64) int64 {
+	if s.metadata.DataSource == freeCryptoAPISource {
+		if interval := publicAlertIntervals[s.metadata.Timeframe]; interval != "" {
+			return domain.CandleCloseTime(domain.FeedKey{Exchange: freeCryptoAPISource, Market: "spot", Timeframe: interval}, timestamp/1000) * 1000
+		}
+	}
+	return analysisClosedAt(timestamp, s.metadata.Timeframe)
 }
 
 func analysisClosedAt(timestamp int64, tf string) int64 {
@@ -374,10 +384,10 @@ func indexAnalysisCSV(ctx context.Context, directory, name, output string, progr
 	// The latest closed companion remains the latest until another companion
 	// candle could have closed. Refresh deliberately excludes the open candle,
 	// so ending availability at the last close would discard today's D1 signal.
-	lastClose := analysisClosedAt(s.last, metadata.Timeframe)
+	lastClose := s.closedAt(s.last)
 	s.coverageEnd = lastClose
 	if metadata.Timeframe != "tick" {
-		s.coverageEnd = analysisClosedAt(lastClose, metadata.Timeframe) - 1
+		s.coverageEnd = s.closedAt(lastClose) - 1
 	}
 	if end, e := time.Parse("2006-01-02", metadata.To); e == nil {
 		s.coverageEnd = max(s.coverageEnd, end.UnixMilli()-1)
@@ -439,13 +449,13 @@ func (s *analysisSeries) closedIndex(target int64) (int64, error) {
 		if err != nil {
 			return -1, err
 		}
-		if analysisClosedAt(current.timestamp, s.metadata.Timeframe) <= target {
+		if s.closedAt(current.timestamp) <= target {
 			for s.cursor+1 < s.count {
 				next, e := s.row(s.cursor + 1)
 				if e != nil {
 					return -1, e
 				}
-				if analysisClosedAt(next.timestamp, s.metadata.Timeframe) > target {
+				if s.closedAt(next.timestamp) > target {
 					break
 				}
 				s.cursor++
@@ -460,7 +470,7 @@ func (s *analysisSeries) closedIndex(target int64) (int64, error) {
 		if e != nil {
 			return -1, e
 		}
-		if analysisClosedAt(row.timestamp, s.metadata.Timeframe) <= target {
+		if s.closedAt(row.timestamp) <= target {
 			low = mid + 1
 		} else {
 			high = mid
@@ -478,7 +488,7 @@ func (s *analysisSeries) closedCount(asOf int64) (int64, error) {
 		if err != nil {
 			return 0, err
 		}
-		if analysisClosedAt(row.timestamp, s.metadata.Timeframe) <= asOf {
+		if s.closedAt(row.timestamp) <= asOf {
 			low = mid + 1
 		} else {
 			high = mid

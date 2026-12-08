@@ -86,6 +86,13 @@ func canonicalHistoryName(symbol, timeframe, from, to string, sources []download
 		}
 	}
 	fileSymbol := symbol
+	if directory != "" && validFreeCryptoAPIDownloadID(symbol) {
+		var err error
+		fileSymbol, err = freeCryptoAPIFileSymbol(directory, symbol)
+		if err != nil {
+			return "", err
+		}
+	}
 	if directory != "" && validHyperliquidDownloadID(symbol) {
 		var err error
 		fileSymbol, err = hyperliquidFileSymbol(directory, symbol)

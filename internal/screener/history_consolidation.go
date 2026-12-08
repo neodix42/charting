@@ -80,6 +80,9 @@ func (m *Manager) consolidateHistory(ctx context.Context, directory, name string
 			plan.Inputs[index].Metadata.Recipes = addRecipe(plan.Inputs[index].Metadata.Recipes, recipe)
 		}
 	}
+	if validFreeCryptoAPIDownloadID(job.Symbol) {
+		return m.consolidateFreeCryptoAPIHistory(ctx, directory, name, work, job, plan, originals, progress)
+	}
 	if err = writeState(plan.workerFile(work), plan); err != nil {
 		return name, err
 	}

@@ -283,12 +283,10 @@ func validateCandle(key domain.FeedKey, c domain.Candle) error {
 	if c.SourceRevision < 0 || len(c.Quality) > 64 || !utf8.ValidString(c.Quality) || strings.ContainsRune(c.Quality, 0) {
 		return errors.New("invalid candle source metadata")
 	}
-	step := map[string]int64{"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400, "1w": 604800}[key.Timeframe]
-	offset := int64(0)
-	if key.Timeframe == "1w" {
-		offset = 345600 // Exchange weeks begin on Monday UTC.
-	}
-	if step == 0 || (c.Time-offset)%step != 0 {
+	if !domain.CandleTimeAligned(key, c.Time) {
+		if key.Exchange == "freecryptoapi" {
+			return errors.New("candle is not on its provider interval boundary")
+		}
 		return errors.New("candle is not on its UTC interval boundary")
 	}
 	return nil
@@ -411,6 +409,11 @@ func (s *Store) Range(key domain.FeedKey, from, to int64, limit int) ([]domain.C
 			}
 		}
 		c.Closed = closed == 1
+		// This provider's OHLC schema has no volume. Preserve that capability
+		// on restart without presenting the stored placeholder as an observation.
+		if key.Exchange == "freecryptoapi" {
+			c.VolumeUnavailable = true
+		}
 		if err = validateCandle(key, c); err != nil {
 			return nil, fmt.Errorf("cached candle at %d is invalid: %w", c.Time, err)
 		}

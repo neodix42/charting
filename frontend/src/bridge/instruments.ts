@@ -3,6 +3,7 @@ import type {Backend,Exchange,Instrument} from '../types';
 const catalog=new Map<Exchange,Promise<Instrument[]>>(),snapshots=new Map<Exchange,Instrument[]>();
 const revisions=new Map<Exchange,number>(),refreshes=new Map<Exchange,Promise<Instrument[]>>();
 const listeners=new Map<Exchange,Set<(items:Instrument[])=>void>>();
+export const FREECRYPTOAPI_CONFIGURED='cryptodesk:freecryptoapi-configured';
 export const DUCASCOPY_CONFIGURED='cryptodesk:ducascopy-configured';
 export function clearInstrumentCatalog(exchange:Exchange){revisions.set(exchange,(revisions.get(exchange)??0)+1);catalog.delete(exchange);snapshots.delete(exchange);refreshes.delete(exchange);for(const listener of listeners.get(exchange)??[])listener([]);}
 export function cachedInstruments(exchange:Exchange){return snapshots.get(exchange);}

@@ -107,7 +107,7 @@ func (cache chartCandleCache) Range(key domain.FeedKey, from, to int64, limit in
 		return []domain.Candle{}, nil
 	}
 	var retained []domain.Candle
-	if key.Exchange == "hyperliquid" && (cache.screener != nil || cache.loadScreener != nil) {
+	if (key.Exchange == "hyperliquid" || key.Exchange == "freecryptoapi") && (cache.screener != nil || cache.loadScreener != nil) {
 		var err error
 		scanner := cache.screener
 		if cache.loadScreener != nil {
@@ -117,7 +117,19 @@ func (cache chartCandleCache) Range(key domain.FeedKey, from, to int64, limit in
 			}
 		}
 		if scanner != nil {
-			retained, err = scanner.HyperliquidHistory(key, from, to, limit)
+			if key.Exchange == "freecryptoapi" {
+				// Cache ranges are inclusive and zero means unbounded; the
+				// provider history reader follows exclusive adapter end bounds.
+				exclusiveTo := to
+				if to == 0 {
+					exclusiveTo = 1<<63 - 1
+				} else if to < 1<<63-1 {
+					exclusiveTo++
+				}
+				retained, err = scanner.FreeCryptoAPIHistory(key, from, exclusiveTo, limit)
+			} else {
+				retained, err = scanner.HyperliquidHistory(key, from, to, limit)
+			}
 		}
 		if err != nil {
 			return nil, err

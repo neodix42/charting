@@ -171,8 +171,7 @@ func (l *LiveAlerts) checkPublicCycle(ctx context.Context, config LiveAlertsConf
 						return e
 					}
 					if scheduled {
-						interval, _, _ := liveAlertCalendarPeriod(saved, period)
-						expected := liveAlertPeriodStart(time.UnixMilli(asOf), period).Add(-interval).UnixMilli()
+						expected := liveAlertPreviousSourceOpen(source, time.UnixMilli(asOf), period).UnixMilli()
 						if latest.timestamp != expected {
 							failure = errLiveAlertsPendingBar
 						}

@@ -144,8 +144,8 @@ func inheritLiveAlertSources(config LiveAlertsConfig, saved []SavedAnalysisCondi
 		for _, choice := range config.ConditionSources {
 			explicit = explicit || choice.ConditionID == id
 		}
-		if !explicit && defaults[id] == "hyperliquid" {
-			config.ConditionSources = append(config.ConditionSources, LiveAlertConditionSource{ConditionID: id, Source: "hyperliquid"})
+		if !explicit && supportedPublicAlertSource(defaults[id]) {
+			config.ConditionSources = append(config.ConditionSources, LiveAlertConditionSource{ConditionID: id, Source: defaults[id]})
 		}
 	}
 	return config

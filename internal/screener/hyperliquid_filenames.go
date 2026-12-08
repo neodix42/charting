@@ -12,6 +12,14 @@ import (
 // Alias records keep readable names and legacy hashed histories in one family.
 func parseDownloadFilename(directory, name string) []string {
 	match := downloadFilename.FindStringSubmatch(strings.ToLower(name))
+	if match != nil && strings.HasPrefix(match[1], "freecryptoapi_") {
+		var asset Instrument
+		if readState(freeCryptoAPIAssetPath(directory, match[1]), 4096, &asset) != nil || !validFreeCryptoAPIJob(Job{Symbol: asset.ID, Market: asset.Market, NativeID: asset.NativeID}) {
+			return nil
+		}
+		match[1] = asset.ID
+		return match
+	}
 	if match == nil || !strings.HasPrefix(match[1], "hyperliquid_") {
 		return match
 	}

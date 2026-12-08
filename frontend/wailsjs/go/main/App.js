@@ -529,3 +529,15 @@ export function AnalyzeComparisonRotation(arg1, arg2, arg3) {
 export function GetComparisonRotationProgress(arg1) {
   return window['go']['main']['App']['GetComparisonRotationProgress'](arg1);
 }
+
+export function GetFreeCryptoAPISettings() {
+  return window['go']['main']['App']['GetFreeCryptoAPISettings']();
+}
+
+export function ConfigureFreeCryptoAPI(arg1) {
+  return window['go']['main']['App']['ConfigureFreeCryptoAPI'](arg1);
+}
+
+export function TestFreeCryptoAPI() {
+  return window['go']['main']['App']['TestFreeCryptoAPI']();
+}

@@ -1,7 +1,7 @@
 import {syntheticOnlyCategories} from './syntheticInstruments';
 import type {SavedAnalysisCondition,SavedConditionProfitability} from './screenerAnalysis';
 export interface LiveAlertConditionPeriod {conditionId:string;period:string}
-export type LiveAlertDataSource='dukascopy'|'hyperliquid'|'binance'|'bybit';
+export type LiveAlertDataSource='dukascopy'|'hyperliquid'|'freecryptoapi'|'binance'|'bybit';
 export interface LiveAlertConditionSource {conditionId:string;source:LiveAlertDataSource}
 export type LiveAlertPeriod='h1'|'d1'|'w1'|'all';
 export interface LiveAlertAssetRef {market?:'spot'|'perpetual';symbol:string}
@@ -100,10 +100,10 @@ export interface ScreenerLiveAlertsBackend {
  CheckScreenerLiveAlerts():Promise<LiveAlertsInfo>;
  CheckScreenerLiveAlert(alertID:string):Promise<LiveAlertsInfo>;
 }
-export const liveAlertDataSources:ReadonlyArray<{source:LiveAlertDataSource;label:string}>=[{source:'dukascopy',label:'Dukascopy'},{source:'hyperliquid',label:'Hyperliquid'}];
-export function defaultLiveAlertSource(condition:SavedAnalysisCondition|undefined):LiveAlertDataSource{return condition?.request.dataSource==='hyperliquid'?'hyperliquid':'dukascopy';}
+export const liveAlertDataSources:ReadonlyArray<{source:LiveAlertDataSource;label:string}>=[{source:'dukascopy',label:'Dukascopy'},{source:'hyperliquid',label:'Hyperliquid'},{source:'freecryptoapi',label:'FreeCryptoAPI'}];
+export function defaultLiveAlertSource(condition:SavedAnalysisCondition|undefined):LiveAlertDataSource{return condition?.request.dataSource==='hyperliquid'?'hyperliquid':condition?.request.dataSource==='freecryptoapi'?'freecryptoapi':'dukascopy';}
 export function liveAlertConditionSource(config:LiveAlertsConfig,id:string):LiveAlertDataSource{return config.conditionSources?.find(row=>row.conditionId===id)?.source??'dukascopy';}
-export function liveAlertSourceLabel(source:LiveAlertDataSource):string{return ({dukascopy:'Dukascopy',hyperliquid:'Hyperliquid',binance:'Binance',bybit:'Bybit'})[source]??source;}
+export function liveAlertSourceLabel(source:LiveAlertDataSource):string{return ({dukascopy:'Dukascopy',hyperliquid:'Hyperliquid',freecryptoapi:'FreeCryptoAPI',binance:'Binance',bybit:'Bybit'})[source]??source;}
 export function withLiveAlertSource(config:LiveAlertsConfig,id:string,source:LiveAlertDataSource):LiveAlertsConfig {
  const conditionSources=(config.conditionSources??[]).filter(row=>row.conditionId!==id);
  if(source!=='dukascopy')conditionSources.push({conditionId:id,source});
@@ -122,7 +122,7 @@ export function renameConditionAlerts(config:LiveAlertsConfig,conditionId:string
  if(previousName===name||!config.alerts?.some(entry=>entry.conditionId===conditionId&&entry.name===previousName))return config;
  return{...config,alerts:config.alerts.map(entry=>entry.conditionId===conditionId&&entry.name===previousName?{...entry,name}:entry)};
 }
-export function defaultLiveAlertPeriod(condition:SavedAnalysisCondition|undefined):LiveAlertPeriod{const period=condition?.request.period;return syntheticOnlyCategories(condition?.request.categories)&&condition?.request.dataSource!=='hyperliquid'?(period==='w1'?'w1':'d1'):period==='h1'||period==='d1'||period==='w1'?period:'h1';}
+export function defaultLiveAlertPeriod(condition:SavedAnalysisCondition|undefined):LiveAlertPeriod{const period=condition?.request.period;return syntheticOnlyCategories(condition?.request.categories)&&(condition?.request.dataSource??'dukascopy')==='dukascopy'?(period==='w1'?'w1':'d1'):period==='h1'||period==='d1'||period==='w1'?period:'h1';}
 export function liveAlertPeriodLabel(period:string):string {
  switch(period){case 'w1':return 'Weekly (W1)';case 'd1':return 'Daily (D1)';case 'h1':return 'Hourly (H1)';case '':case 'all':return 'All analyzed periods (W1 / D1 / H1)';default:return period.toUpperCase();}
 }

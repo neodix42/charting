@@ -56,7 +56,7 @@ func (a liveAlertAttempts) record(config LiveAlertsConfig, asOf int64, manual, f
 	for _, scope := range liveAlertAttemptScopes(config) {
 		cutoff := asOf
 		if !manual && supportedLiveAlertPeriod(scope.Period) {
-			cutoff = liveAlertPeriodStart(time.UnixMilli(asOf), scope.Period).UnixMilli()
+			cutoff = liveAlertSourcePeriodStart(liveAlertSource(config, scope.ConditionID), time.UnixMilli(asOf), scope.Period).UnixMilli()
 		}
 		key := scope.ConditionID + "/" + scope.Period
 		attempt := a[key]
@@ -139,7 +139,7 @@ func retryLiveAlertConfig(config LiveAlertsConfig, err error, asOf int64, now ti
 			// for the full daily recovery window.
 			window = min(window, liveAlertPublicationWindow)
 		} else if work.period == "d1" || work.period == "w1" {
-			base = liveAlertPeriodStart(base, work.period)
+			base = liveAlertSourcePeriodStart(liveAlertSource(config, work.condition), base, work.period)
 		}
 		key := work.condition + "/" + work.period
 		if window == 0 || now.Sub(base) >= window || seen[key] {
@@ -277,8 +277,7 @@ func (l *LiveAlerts) completedPublicAlertAssets(assets []publicAlertAsset, condi
 			}
 			for _, period := range periods[saved.ID] {
 				any = true
-				interval := exchange.TimeframeSeconds(publicAlertIntervals[period])
-				expected := liveAlertPeriodStart(time.UnixMilli(asOf), period).UnixMilli() - interval*1000
+				expected := liveAlertPreviousSourceOpen(source, time.UnixMilli(asOf), period).UnixMilli()
 				key := livePublicClaimKey(saved.ID, source, asset.Symbol, period)
 				watermark, known := l.state.Watermarks[key]
 				processed[key] = known && watermark >= expected

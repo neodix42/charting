@@ -3,7 +3,7 @@ import type {ScreenerView,SyntheticSource} from '../types';
 export const initialScreenerView=():ScreenerView=>({syntheticSource:'h1-close',dataSource:'dukascopy',symbols:[],timeframe:'d1',from:'2010-01-01',to:new Date().toISOString().slice(0,10),concurrency:5,collapsedCategories:[]});
 // This compatibility field describes a view; only Settings changes the shared
 // worker preference. Download submissions always read the current backend info.
-export const normalizeScreenerView=(value:ScreenerView):ScreenerView=>structuredClone({...value,syntheticSource:value.syntheticSource==='ticks'?'ticks':'h1-close',dataSource:value.dataSource==='all'?'all':value.dataSource==='hyperliquid'?'hyperliquid':'dukascopy',concurrency:Number.isInteger(value.concurrency)&&value.concurrency>=1&&value.concurrency<=20?value.concurrency:5});
+export const normalizeScreenerView=(value:ScreenerView):ScreenerView=>structuredClone({...value,syntheticSource:value.syntheticSource==='ticks'?'ticks':'h1-close',dataSource:['all','hyperliquid','freecryptoapi'].includes(value.dataSource??'')?value.dataSource:'dukascopy',concurrency:Number.isInteger(value.concurrency)&&value.concurrency>=1&&value.concurrency<=20?value.concurrency:5});
 
 /** Missing job fields identify existing tick jobs, not the new-job default. */
 export const syntheticSourceLabel=(source?:SyntheticSource):string=>source==='h1-close'?'Fast hourly observations':'Tick observations';

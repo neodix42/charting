@@ -247,7 +247,7 @@ func publicAlertPlans(conditions []SavedAnalysisCondition, periods map[string][]
 }
 
 func (l *LiveAlerts) publicAlertCatalog(ctx context.Context, source string) (exchange.Adapter, []domain.Instrument, error) {
-	if source != "binance" && source != "bybit" && source != "hyperliquid" {
+	if source != "binance" && source != "bybit" && source != "hyperliquid" && source != freeCryptoAPISource {
 		return nil, nil, errors.New("unsupported public alert source")
 	}
 	data := l.publicAlertDataState()
@@ -267,6 +267,16 @@ func (l *LiveAlerts) publicAlertCatalog(ctx context.Context, source string) (exc
 		data.catalogs = map[string]publicAlertCatalog{}
 	}
 	a := data.adapters[source]
+	if source == freeCryptoAPISource {
+		l.manager.freecryptoapiMu.Lock()
+		a = l.manager.freecryptoapiAdapter
+		l.manager.freecryptoapiMu.Unlock()
+		if a == nil {
+			data.mu.Unlock()
+			return nil, nil, errors.New("Configure the FreeCryptoAPI API key in Settings")
+		}
+		data.adapters[source] = a
+	}
 	if a == nil {
 		var err error
 		a, err = exchange.New(source)
@@ -308,6 +318,15 @@ func (l *LiveAlerts) publicAlertCatalog(ctx context.Context, source string) (exc
 			}
 		}
 		return a, nil, err
+	}
+	if source == freeCryptoAPISource {
+		filtered := []domain.Instrument{}
+		for _, item := range items {
+			if item.Market == "spot" {
+				filtered = append(filtered, item)
+			}
+		}
+		items = filtered
 	}
 	partial := false
 	for _, item := range items {
@@ -609,12 +628,30 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 	report("Validating cached history")
 	interval := publicAlertIntervals[period]
 	d := exchange.TimeframeSeconds(interval)
-	end := exchange.BucketStart(asOf/1000, d)
-	from := end - int64(plan.Bars)*d
-	if from < 0 {
-		from = 0
-	}
 	key := domain.FeedKey{Exchange: source, Market: asset.Market, Instrument: asset.NativeID, Timeframe: interval}
+	end := domain.CandleBucketStart(key, asOf/1000)
+	latestOpen := domain.CandleBucketStart(key, end-1)
+	if source == freeCryptoAPISource && period == "h4" {
+		probe, e := adapter.History(ctx, key, asOf/1000-3*d, asOf/1000+1, 4)
+		if e != nil {
+			return "", e
+		}
+		found := false
+		for _, bar := range probe {
+			if bar.Closed && domain.CandleCloseTime(key, bar.Time) <= asOf/1000 && (!found || bar.Time > latestOpen) {
+				latestOpen = bar.Time
+				found = true
+			}
+		}
+		if !found {
+			return "", errLiveAlertsPendingBar
+		}
+		end = domain.CandleCloseTime(key, latestOpen)
+	}
+	from := max(int64(0), end-int64(plan.Bars)*d)
+	if source == freeCryptoAPISource && period == "d1" {
+		from = max(int64(0), freeCryptoAPIDailyPageStart(end, plan.Bars))
+	}
 	if err := key.Validate(); err != nil {
 		return "", err
 	}
@@ -626,6 +663,9 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 		defer release()
 	}
 	stem := asset.Symbol + "-" + period
+	if source == freeCryptoAPISource {
+		stem = "freecryptoapi-" + stem
+	}
 	rawPath := filepath.Join(root, "raw", stem+".csv")
 	metadataPath := filepath.Join(root, "raw", stem+".json")
 	state := publicAlertRawState{Source: source, Market: asset.Market, NativeID: asset.NativeID, Period: period}
@@ -660,7 +700,7 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 			} else if !errors.Is(e, os.ErrNotExist) {
 				return "", e
 			}
-			rows, e := publicAlertReadRaw(raw, d)
+			rows, e := publicAlertReadRawForSource(raw, key)
 			if e != nil {
 				return "", fmt.Errorf("read saved public history: %w", e)
 			}
@@ -688,7 +728,7 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 					bars[c.Time] = c
 				}
 				if c.Quality == "authoritative" {
-					state.CheckedThrough = max(state.CheckedThrough, c.Time+d)
+					state.CheckedThrough = max(state.CheckedThrough, domain.CandleCloseTime(key, c.Time))
 				}
 			}
 		}
@@ -711,26 +751,26 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 		}
 		now := publicAlertSeriesNow(ctx)
 		evidence := state.HistoryRead
-		if _, hasLatest := bars[end-d]; evidence == nil && !hasLatest && checksum == state.Checksum && state.LatestMissing.valid(end, d, now) {
+		if _, hasLatest := bars[latestOpen]; evidence == nil && !hasLatest && checksum == state.Checksum && state.LatestMissing.valid(end, d, now, source) {
 			// Older builds already saved successful narrow absence checks. They
 			// can avoid an upgrade re-download too; absent latest bars can never
 			// be evaluated, regardless of the indicator warm-up requirement.
 			evidence = &publicAlertHistoryReadEvidence{Cutoff: end, Bars: plan.Bars, CheckedAt: state.LatestMissing.CheckedAt, Checksum: checksum}
 		}
-		if latest, ok := bars[end-d]; evidence == nil && ok && latest.Quality == "authoritative" && checksum == state.Checksum && state.BackfillThrough == end && state.BackfillBars >= plan.Bars && state.BackfillBars <= 50000 {
+		if latest, ok := bars[latestOpen]; evidence == nil && ok && latest.Quality == "authoritative" && checksum == state.Checksum && state.BackfillThrough == end && state.BackfillBars >= plan.Bars && state.BackfillBars <= 50000 {
 			// Legacy short-listing caches already record the successful bounded
 			// older-history search and have the real latest candle. Reuse that
 			// search even if an incomplete first week prevented OlderBackfill.
 			evidence = &publicAlertHistoryReadEvidence{Cutoff: end, Bars: state.BackfillBars, CheckedAt: now.UnixMilli(), Checksum: checksum}
 		}
 		reuseRead = evidence.reusable(end, plan.Bars, checksum, now)
-		if latest, present := bars[end-d]; reuseRead && (!present || latest.Quality != "authoritative") {
+		if latest, present := bars[latestOpen]; reuseRead && (!present || latest.Quality != "authoritative") {
 			// A successful read is not proof that an unpublished closing bar
 			// will stay absent. Keep the bounded absence pacing used by ordinary
 			// checks; mature manual-read evidence must not suppress later actual
 			// publication for the remainder of this daily/weekly cutoff.
 			checkedAt := evidence.CheckedAt
-			if state.LatestMissing.valid(end, d, now) {
+			if state.LatestMissing.valid(end, d, now, source) {
 				checkedAt = max(checkedAt, state.LatestMissing.CheckedAt)
 			}
 			if now.Sub(time.UnixMilli(checkedAt)) >= publicAlertMissingCandleCooldown(source, asset.Market, end, d, bars) {
@@ -753,14 +793,14 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 		}
 		return true
 	}
-	olderChecked := state.OlderBackfill.reusable(first, from, end, d, plan.Bars, authoritativeHistory())
+	olderChecked := state.OlderBackfill.reusable(first, from, end, d, plan.Bars, authoritativeHistory(), source)
 	latestReady := func() bool {
-		latest, ok := bars[end-d]
+		latest, ok := bars[latestOpen]
 		return ok && latest.Quality == "authoritative"
 	}
-	_, hasLatest := bars[end-d]
+	_, hasLatest := bars[latestOpen]
 	missingCooldown := publicAlertMissingCandleCooldown(source, asset.Market, end, d, bars)
-	missingMemo := !hasLatest && authoritativeHistory() && state.LatestMissing.valid(end, d, publicAlertSeriesNow(ctx))
+	missingMemo := !hasLatest && authoritativeHistory() && state.LatestMissing.valid(end, d, publicAlertSeriesNow(ctx), source)
 	// Existing inactive/empty Hyperliquid spot caches predate absence memos.
 	// Give those one narrow probe on upgrade; a normal one-bar advance retains
 	// its overlap request so provider corrections remain observable.
@@ -787,7 +827,7 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 				repairFrom = min(repairFrom, c.Time)
 			}
 		}
-		latest, hasLatest := bars[end-d]
+		latest, hasLatest := bars[latestOpen]
 		if state.CheckedThrough < end || !hasLatest || latest.Quality != "authoritative" || repairFrom < max(from, state.CheckedThrough-d) {
 			ranges = append(ranges, span{repairFrom, end})
 		}
@@ -814,13 +854,13 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 			return false, e
 		}
 		for _, c := range rows {
-			if err := c.Validate(); err != nil || exchange.BucketStart(c.Time, d) != c.Time {
+			if err := c.Validate(); err != nil || !domain.CandleTimeAligned(key, c.Time) {
 				return false, errors.New("public provider returned invalid candle data")
 			}
 			if c.Time < from || c.Time >= to || !c.Closed || c.Quality != "authoritative" {
 				fetchedAuthoritative = false
 			}
-			if c.Time >= from && c.Time < to && c.Closed && c.Time+d <= end {
+			if c.Time >= from && c.Time < to && c.Closed && domain.CandleCloseTime(key, c.Time) <= end {
 				bars[c.Time] = c
 			}
 		}
@@ -829,6 +869,9 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 	for _, r := range ranges {
 		for cursor := r.from; cursor < r.to; {
 			pageEnd := min(r.to, cursor+1000*d)
+			if source == freeCryptoAPISource && period == "d1" {
+				pageEnd = min(r.to, freeCryptoAPIDailyPageEnd(cursor, 1000))
+			}
 			report("Downloading history (provider pacing and network)")
 			if _, e := fetch(cursor, pageEnd); e != nil {
 				return "", e
@@ -841,11 +884,11 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 	// or older-history reads before the latest candle is actually available.
 	if !reuseRead && !latestReady() {
 		report("Downloading latest closed candle")
-		empty, e := fetch(end-d, end)
+		empty, e := fetch(latestOpen, end)
 		if e != nil {
 			return "", e
 		}
-		_, present := bars[end-d]
+		_, present := bars[latestOpen]
 		if empty && !present && authoritativeHistory() {
 			state.LatestMissing = &publicAlertMissingCandleEvidence{Cutoff: end, CheckedAt: publicAlertSeriesNow(ctx).UnixMilli()}
 		} else {
@@ -873,6 +916,9 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 		for _, r := range deferredRanges {
 			for cursor := r.from; cursor < r.to; {
 				pageEnd := min(r.to, cursor+1000*d)
+				if source == freeCryptoAPISource && period == "d1" {
+					pageEnd = min(r.to, freeCryptoAPIDailyPageEnd(cursor, 1000))
+				}
 				report("Downloading history (provider pacing and network)")
 				if _, e := fetch(cursor, pageEnd); e != nil {
 					return "", e
@@ -887,7 +933,7 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 	for ts := range bars {
 		first = min(first, ts)
 	}
-	olderChecked = state.OlderBackfill.reusable(first, from, end, d, plan.Bars, authoritativeHistory())
+	olderChecked = state.OlderBackfill.reusable(first, from, end, d, plan.Bars, authoritativeHistory(), source)
 	if !reuseRead && latestReady() && count() < plan.Bars && !olderChecked {
 		horizon := int64(50000)
 		if source == "hyperliquid" {
@@ -904,6 +950,9 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 		emptyFrom, emptyTo := int64(0), int64(0)
 		for count() < plan.Bars && cursor > floor {
 			start := max(floor, cursor-1000*d)
+			if source == freeCryptoAPISource && period == "d1" {
+				start = max(floor, freeCryptoAPIDailyPageStart(cursor, 1000))
+			}
 			before := count()
 			report("Downloading older indicator warm-up history")
 			empty, e := fetch(start, cursor)
@@ -936,8 +985,8 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 	// the closing candle. Keep the checkpoint behind its first unverified bar
 	// so a retry at this same scheduled cutoff actually contacts the provider.
 	provenThrough := end
-	if latest, ok := bars[end-d]; !ok || latest.Quality != "authoritative" {
-		provenThrough = end - d
+	if latest, ok := bars[latestOpen]; !ok || latest.Quality != "authoritative" {
+		provenThrough = latestOpen
 	}
 	for _, c := range bars {
 		if c.Time >= from && c.Time < end && c.Quality != "authoritative" {
@@ -991,7 +1040,7 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 			eligible = append(eligible, c)
 		}
 	}
-	if len(eligible) == 0 || eligible[len(eligible)-1].Time != end-d {
+	if len(eligible) == 0 || eligible[len(eligible)-1].Time != latestOpen {
 		return "", publicAlertMissingCandleError(end, d)
 	}
 	if eligible[len(eligible)-1].Quality != "authoritative" {
@@ -1065,6 +1114,22 @@ func preparePublicAlertSeries(ctx context.Context, adapter exchange.Adapter, wor
 	return name, nil
 }
 
+func publicAlertReadRawForSource(data []byte, key domain.FeedKey) ([]domain.Candle, error) {
+	if key.Exchange == freeCryptoAPISource {
+		bars, err := readFreeCryptoAPICSVBytes(data, true)
+		if err != nil {
+			return nil, err
+		}
+		for _, bar := range bars {
+			if !domain.CandleTimeAligned(key, bar.Time) {
+				return nil, errors.New("invalid cached FreeCryptoAPI candle alignment")
+			}
+		}
+		return bars, nil
+	}
+	return publicAlertReadRaw(data, exchange.TimeframeSeconds(key.Timeframe))
+}
+
 func publicAlertReadRaw(data []byte, d int64) ([]domain.Candle, error) {
 	r := csv.NewReader(bytes.NewReader(data))
 	header, err := r.Read()
@@ -1101,6 +1166,11 @@ func publicAlertReadRaw(data []byte, d int64) ([]domain.Candle, error) {
 }
 
 func publicAlertRawCSV(bars []domain.Candle, quality bool) ([]byte, error) {
+	for _, bar := range bars {
+		if bar.VolumeUnavailable {
+			return freeCryptoAPICSV(bars, quality)
+		}
+	}
 	var buffer bytes.Buffer
 	w := csv.NewWriter(&buffer)
 	header := []string{"timestamp", "open", "high", "low", "close", "volume"}
@@ -1366,14 +1436,11 @@ async function required(recipe,fields,period){
     emit({plans});continue;
    }
    const plan=plans[request.period],calculators=[];
-   for(const recipe of recipes[request.period])calculators.push(await calculator(recipe,base,request.period));
-   const columns=[...new Set([...base,...calculators.flatMap(c=>c.columns)])],positions=plan.fields.map(f=>columns.indexOf(f));
-   if(positions.some(p=>p<0))throw Error('Required public condition field is unavailable.');
+   let columns=[],positions=[];
    const handle=await fs.open(request.output,'wx',0o600);let count=0,tail=[],buffer='';
    try{
-    await writeAll(handle,line(columns));
     for await(const row of records(request.input)){
-     if(!count++){continue;}
+     if(!count++){for(const recipe of recipes[request.period])calculators.push(await calculator(recipe,row,request.period));columns=[...new Set([...row,...calculators.flatMap(c=>c.columns)])];positions=plan.fields.map(f=>columns.indexOf(f));if(positions.some(p=>p<0))throw Error('Required public condition field is unavailable (this provider may not supply volume).');await writeAll(handle,line(columns));continue;}
      const values=[...row];
      for(const calculate of calculators){const derived=calculate.next(row,count);calculate.columns.forEach((column,i)=>{values[columns.indexOf(column)]=derived[i];});}
      tail.push(values);if(tail.length>plan.extra+1)tail.shift();

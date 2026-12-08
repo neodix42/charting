@@ -29,6 +29,9 @@ func normalizeDataSource(source string) string {
 	return source
 }
 func fileDataSource(name string) string {
+	if strings.HasPrefix(strings.ToLower(name), "freecryptoapi-") || strings.HasPrefix(strings.ToLower(name), "freecryptoapi_") {
+		return freeCryptoAPISource
+	}
 	if strings.HasPrefix(strings.ToLower(name), "hyperliquid-") || strings.HasPrefix(strings.ToLower(name), "hyperliquid_") {
 		return "hyperliquid"
 	}
@@ -66,6 +69,8 @@ func validateHyperliquidRequest(r Request, now time.Time) error {
 // native spot IDs and builder DEX prefixes. No list is hardcoded.
 func (m *Manager) CatalogForSource(ctx context.Context, source string) (Catalog, error) {
 	switch normalizeDataSource(source) {
+	case freeCryptoAPISource:
+		return m.freeCryptoAPICatalog(ctx)
 	case "dukascopy":
 		return loadCatalog(), nil
 	case "hyperliquid":
@@ -639,7 +644,7 @@ func (m *Manager) replayHyperliquidIndicators(ctx context.Context, work, input, 
 	cmd.Stderr = &stderr
 	result, err := cmd.Output()
 	if err != nil {
-		return nil, nil, fmt.Errorf("recalculate Hyperliquid indicators: %w %s", err, cleanMessage(stderr.String()))
+		return nil, nil, fmt.Errorf("recalculate history indicators: %w %s", err, cleanMessage(stderr.String()))
 	}
 	if err = json.Unmarshal(result, &recipes); err != nil {
 		return nil, nil, err
@@ -656,5 +661,14 @@ func (m *Manager) replayHyperliquidIndicators(ctx context.Context, work, input, 
 
 const hyperliquidReplayScript = `
 'use strict';
-(async()=>{const fs=require('node:fs/promises'),path=require('node:path');let text='';for await(const chunk of process.stdin)text+=chunk;const r=JSON.parse(text),{recipesFor,records}=require(path.join(r.root,'refresh-worker.cjs')),{calculator,line,writeAll}=require(path.join(r.root,'enrich-worker.cjs')),base=['timestamp','open','high','low','close','volume'];const recipes=await recipesFor([...new Set([...base,...r.headers])],r.recipes,[],r.period),calculators=[];for(const recipe of recipes)calculators.push(await calculator(recipe,base,r.period));const columns=[...new Set([...base,...calculators.flatMap(c=>c.columns)])],handle=await fs.open(r.output,'wx',0o600);try{await writeAll(handle,line(columns));let count=0;for await(const row of records(r.input)){if(!count++)continue;const values=[...row];for(const c of calculators){const v=c.next(row,count);c.columns.forEach((name,i)=>values[columns.indexOf(name)]=v[i]);}await writeAll(handle,line(values));}await handle.sync();}finally{await handle.close();}process.stdout.write(JSON.stringify(recipes));})().catch(e=>{process.stderr.write(String(e));process.exitCode=1;});
+(async()=>{
+ const fs=require('node:fs/promises'),path=require('node:path');let text='';for await(const chunk of process.stdin)text+=chunk;
+ const r=JSON.parse(text),{recipesFor,records}=require(path.join(r.root,'refresh-worker.cjs')),{calculator,line,writeAll}=require(path.join(r.root,'enrich-worker.cjs'));
+ const input=records(r.input),first=await input.next();if(first.done)throw Error('History has no CSV header.');
+ const base=first.value,recipes=await recipesFor([...new Set([...base,...r.headers])],r.recipes,[],r.period),calculators=[];
+ for(const recipe of recipes)calculators.push(await calculator(recipe,base,r.period));
+ const columns=[...new Set([...base,...calculators.flatMap(c=>c.columns)])],handle=await fs.open(r.output,'wx',0o600);
+ try{await writeAll(handle,line(columns));let count=1;for await(const row of input){count++;const values=[...row];for(const c of calculators){const v=c.next(row,count);c.columns.forEach((name,i)=>values[columns.indexOf(name)]=v[i]);}await writeAll(handle,line(values));}await handle.sync();}finally{await handle.close();}
+ process.stdout.write(JSON.stringify(recipes));
+})().catch(e=>{process.stderr.write(String(e));process.exitCode=1;});
 `

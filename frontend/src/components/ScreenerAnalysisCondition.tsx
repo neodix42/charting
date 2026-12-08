@@ -43,7 +43,7 @@ export function AnalysisOperandEditor({label,value,catalog,scope,onChange}:{labe
  const fields=catalog?.fields??emptyFields,{known}=fieldMenu(fields);
  const rolling=value.kind==='field'?analysisRollingField(value.field??''):null,helpID=useId();
  const enrichmentMessage=useMemo(()=>analysisEnrichmentMessage(value,catalog,scope),[value.kind,value.field,value.timeframe,catalog,scope?.period,scope?.categories]);
- const syntheticOnly=catalog?.dataSource!=='hyperliquid'&&syntheticOnlyCategories(scope?.categories);
+ const syntheticOnly=(catalog?.dataSource??'dukascopy')==='dukascopy'&&syntheticOnlyCategories(scope?.categories);
  const timeframes=useMemo(()=>[...new Set([...(catalog?.timeframes??[]),...(value.timeframe&&value.timeframe!=='same'?[value.timeframe]:[])])].filter(period=>!syntheticOnly||['d1','w1'].includes(period)),[catalog?.timeframes,value.timeframe,syntheticOnly]);
  return <div className="analysis-operand" role="group" aria-label={label}>
   <span className="analysis-operand-label">{label.endsWith(' left')?'Left value':label.endsWith(' right')?'Right value':label.endsWith(' upper')?'Upper value':'Distance value'}</span>
