@@ -24,6 +24,7 @@ const format=(number:number|undefined)=>number===undefined?'—':number.toLocale
 // The desktop match inspector and background signal-image renderer share this
 // exact plot, including candles, indicator panes, price labels and match markers.
 export function AnalysisPlot({data,heightScale=1}:{data:AnalysisChart;heightScale?:number}){
+ const readoutHost=useRef<HTMLDivElement>(null);
  const fontSize=useAppearanceFontSize(),[theme,setTheme]=useState(()=>document.documentElement.dataset.theme??'light'),chartRef=useRef<IChartApi|null>(null),applyTheme=useRef<(theme:string)=>void>(()=>{});
  const host=useRef<HTMLDivElement>(null),[shown,setShown]=useState<string[]>(()=>data.fields.filter(field=>!rawFields.has(field.toLowerCase()))),[hover,setHover]=useState<AnalysisBar|null>(null),[hoveredField,setHoveredField]=useState<string|null>(null),[chartError,setChartError]=useState('');
  const plotFields=data.fields.filter(field=>!rawFields.has(field.toLowerCase())),selected=shown.filter(field=>plotFields.includes(field));
@@ -118,7 +119,7 @@ export function AnalysisPlot({data,heightScale=1}:{data:AnalysisChart;heightScal
      if(host.current){host.current.dataset.fittedBarSpacing=String(fittedSpacing);host.current.dataset.initialBarSpacing=String(scale.options().barSpacing);}
     });
    });
-   crosshair=event=>{if(typeof event.time==='number')setHover(ordered.find(bar=>bar.time===Math.round(Number(event.time)*1000))??null);else setHover(null);setHoveredField(analysisIndicatorAtPointer(chart,event,hoverTargets));};
+   crosshair=event=>{if(event.point||!readoutHost.current?.matches(':hover')){if(typeof event.time==='number')setHover(ordered.find(bar=>bar.time===Math.round(Number(event.time)*1000))??null);else setHover(null);}setHoveredField(analysisIndicatorAtPointer(chart,event,hoverTargets));};
    chart.subscribeCrosshairMove(crosshair);analysisChartResources.listeners++;
    resize=()=>{if(host.current)chart.resize(Math.max(300,host.current.clientWidth),height);};
    if(typeof ResizeObserver!=='undefined'){observer=new ResizeObserver(resize);observer.observe(host.current);analysisChartResources.observers++;}
@@ -135,10 +136,12 @@ export function AnalysisPlot({data,heightScale=1}:{data:AnalysisChart;heightScal
  useEffect(()=>{applyTheme.current(theme);},[theme,data,signature,height]);
  useEffect(()=>{chartRef.current?.applyOptions({layout:{fontSize:chartFontSize(10,fontSize)}});},[fontSize]);
  return <>
-  <div className="analysis-chart-readout" aria-label="Match bar values"><strong>{hover?'Hovered bar':'Signal bar'}: {analysisDate(row?.time??data.matchTime)}</strong>{readoutFields.map(field=><span key={field} data-field={field}>{analysisFieldLabel(field)} <b>{format(row?value(row,field):undefined)}</b></span>)}</div>
   {!!executionDetails.length&&<div className="analysis-chart-note analysis-trade-execution" aria-label="Selected trade timing and outcome"><dl>{executionDetails.map(({label,value})=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><p>The arrow marks the signal bar; entry uses the next available bar’s open. Times identify UTC bars, not the exact intrabar exit time.</p></div>}
   {chartError&&<p className="analysis-error" role="alert">{chartError}</p>}
-  <div className="analysis-plot-scroll"><div className="analysis-plot" data-testid="analysis-chart" data-chart-font-size={chartFontSize(10,fontSize)} data-pane-count={groups.length+1} data-indicator-count={selected.length} style={{height}} ref={host}/></div>
+  <div className="analysis-plot-stage" onPointerLeave={()=>{setHover(null);setHoveredField(null);}}>
+   <div className="analysis-chart-readout" ref={readoutHost} aria-label="Match bar values" onWheel={event=>event.stopPropagation()}><strong>{hover?'Hovered bar':'Signal bar'}: {analysisDate(row?.time??data.matchTime)}</strong>{readoutFields.map(field=><span key={field} data-field={field}>{analysisFieldLabel(field)} <b>{format(row?value(row,field):undefined)}</b></span>)}</div>
+   <div className="analysis-plot-scroll"><div className="analysis-plot" data-testid="analysis-chart" data-chart-font-size={chartFontSize(10,fontSize)} data-pane-count={groups.length+1} data-indicator-count={selected.length} style={{height}} ref={host}/></div>
+  </div>
   {duplicates&&<p className="analysis-chart-note">Each observation is evaluated. Ticks sharing an identical timestamp display their last price on the chart.</p>}
   {!!plotFields.length&&<details className="analysis-chart-fields" open><summary>Enriched indicators and volume · {selected.length} displayed</summary><div>{plotFields.map((field,index)=>{const highlighted=hoveredField===field&&selected.includes(field);return <label key={field} data-field={field} data-highlighted={highlighted} className={highlighted?'analysis-field-highlighted':undefined}><input type="checkbox" checked={shown.includes(field)} onChange={event=>setShown(current=>event.target.checked?[...current,field]:current.filter(value=>value!==field))}/><span style={{color:colors[index%colors.length]}}>{analysisFieldGroup(field)} · {analysisFieldLabel(field)}</span><b>{format(row?value(row,field):undefined)}</b></label>;})}</div></details>}
  </>;

@@ -18,8 +18,8 @@ test('all public chart sources show real event Bid/Ask and midpoint spread at to
   const calls=await page.evaluate(()=>(window as any).__testAttachCount());
   await publish(page,99,101);
   await expect(legend(page)).toContainText('Bid 99');await expect(legend(page)).toContainText('Ask 101');await expect(legend(page)).toContainText('Spread 200.00 bps');
-  const quote=(await legend(page).boundingBox())!,plot=(await page.getByTestId('chart-canvas').boundingBox())!;
-  expect(quote.x).toBeGreaterThanOrEqual(plot.x);expect(quote.x).toBeLessThan(plot.x+80);expect(quote.y).toBeGreaterThanOrEqual(plot.y);expect(quote.y).toBeLessThan(plot.y+30);
+  const quote=(await legend(page).boundingBox())!,plot=(await page.getByTestId('chart-canvas').boundingBox())!,readout=(await page.getByLabel('OHLCV',{exact:true}).boundingBox())!;
+  expect(quote.x).toBeGreaterThanOrEqual(plot.x);expect(quote.x).toBeLessThan(plot.x+80);expect(quote.y).toBeGreaterThanOrEqual(readout.y+readout.height);expect(quote.y).toBeLessThan(readout.y+readout.height+30);
   expect(await canvas!.evaluate(element=>element.isConnected)).toBe(true);expect(await page.evaluate(()=>(window as any).__testAttachCount())).toBe(calls);
  }
  await page.getByTestId('chart-cell').screenshot({path:testInfo.outputPath('chart-top-left-bid-ask.png')});

@@ -86,13 +86,14 @@ test('Dukascopy UTC hours paint at the top left with larger corner legends acros
    await page.getByRole('button',{name:'Close settings',exact:true}).click();
    await expect(page.locator('html')).toHaveAttribute('data-theme',theme);
   }
-  const badge=await hours(page).boundingBox(),chart=await page.getByTestId('chart-canvas').boundingBox(),trade=await levels.boundingBox(),account=await margin.boundingBox();
+  const badge=await hours(page).boundingBox(),chart=await page.getByTestId('chart-canvas').boundingBox(),trade=await levels.boundingBox(),account=await margin.boundingBox(),readout=await page.getByLabel('OHLCV',{exact:true}).boundingBox();
   expect(badge).not.toBeNull();expect(chart).not.toBeNull();expect(trade).not.toBeNull();expect(account).not.toBeNull();
   expect(badge!.x).toBeGreaterThanOrEqual(chart!.x);
   expect(badge!.x).toBeLessThan(chart!.x+80);
-  expect(badge!.y).toBeGreaterThanOrEqual(chart!.y);
-  expect(badge!.y).toBeLessThan(chart!.y+30);
-  expect(trade!.y).toBeLessThan(chart!.y+30);
+  expect(badge!.y).toBeGreaterThanOrEqual(readout!.y+readout!.height);
+  expect(badge!.y).toBeLessThan(readout!.y+readout!.height+30);
+  expect(trade!.y).toBeGreaterThanOrEqual(readout!.y+readout!.height);
+  expect(trade!.y).toBeLessThan(readout!.y+readout!.height+30);
   expect(badge!.x+badge!.width).toBeLessThanOrEqual(trade!.x-8);
   expect(account!.x+account!.width).toBeGreaterThan(chart!.x+chart!.width-100);
   expect(account!.x+account!.width).toBeLessThanOrEqual(chart!.x+chart!.width-70);
@@ -130,8 +131,8 @@ test('Dukascopy forex calendar paints actual next opening and updates across the
  await expect(hours(page).locator(':scope > span')).toHaveText(['Opens at 2026-11-22 22:00 UTC','Closes at 2026-11-27 22:00 UTC']);
  await expect(hours(page)).not.toContainText('broker calendar');
  await expect(hours(page)).toHaveAttribute('title',/dated coverage.*trading halts/);
- const badge=await hours(page).boundingBox(),chart=await page.getByTestId('chart-canvas').boundingBox();
- expect(badge!.x).toBeLessThan(chart!.x+80);expect(badge!.y).toBeLessThan(chart!.y+30);
+ const badge=await hours(page).boundingBox(),chart=await page.getByTestId('chart-canvas').boundingBox(),readout=await page.getByLabel('OHLCV',{exact:true}).boundingBox();
+ expect(badge!.x).toBeLessThan(chart!.x+80);expect(badge!.y).toBeGreaterThanOrEqual(readout!.y+readout!.height);expect(badge!.y).toBeLessThan(readout!.y+readout!.height+30);
  await page.getByTestId('chart-cell').screenshot({path:'test-results/chart-forex-calendar.png'});
  await page.clock.setSystemTime(new Date('2026-11-22T21:59:59Z'));await page.clock.fastForward(1000);
  await expect(hours(page).locator(':scope > span')).toHaveText(['Opens at 2026-11-22 22:00 UTC','Closes at 2026-11-27 22:00 UTC']);

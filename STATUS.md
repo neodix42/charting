@@ -1,7 +1,14 @@
-# Implementation status — updated 2026-12-07
+# Implementation status — updated 2026-12-08
 
+## Stable chart geometry for wrapped indicator values — 2026-12-08
 
+Regular-chart and Match Inspection readouts now wrap in overlays outside the canvas sizing flow. Text growing from one row to several cannot move or squeeze the native plot, and no text measurement changes chart dimensions or padding. Dense values retain bounded internal scrolling with contained wheel events. Regular quote/hours and right trade-level stacks share the area below the readout; the remaining overlay is pointer-transparent. Match Inspection keeps a scrolling plot inside a relative stage; static exported signal images retain their normal flowing readout. Indicator calculations, saved viewports and market subscriptions are unchanged.
 
+Expanded values retain the inspected bar when the pointer transfers from the canvas into the readout, including when a newly wrapped row reaches the pointer. This prevents canvas-leave events from snapping back to shorter latest/signal values and causing content flicker. Leaving the whole chart area restores latest/signal values, while dot highlighting clears normally. APP_README and D254 describe the behavior.
+
+Validation: **435 frontend unit tests in 51 files**, typecheck and ESLint pass. Two new browser geometry tests pass for narrow cells/windows and larger fonts, short/long values, latest and hovered candle corrections, exact plot and native-canvas bounds, retained hover during pointer transfer/scrolling, stable newly covered pointer bands, wheel isolation, unchanged subscriptions and cleanup. Native production compilation passes using the existing project-local SDK: `source scripts/common.sh; require_native; run_native_go build -tags 'production webkit2_41' -o .tools/verification/readout-stability/cryptodesk .`. Production frontend builds pass with the existing chunk-size warning. The first related browser run passed 29/30; one legacy hours-position assertion still referenced the old plot top and was updated to check placement below the readout. Geometry expectations for quotes/hours/trade stacks retain their non-overlap checks. The final complete rerun passes **all 30 related browser cases**, for **32 verified browser cases** including the two new geometry/transfer regressions.
+
+Evidence: `.tools/verification/readout-stability/regular.png`, `inspection.png` (visually inspected) and `browser-geometry.json` / `browser-regressions.json`; browser data is explicit and isolated. Native desktop interaction, live provider/broker checks and installed-app deployment were not performed. User data, the running app and the pre-existing `.idea/jsLibraryMappings.xml` edit were preserved. Rebuild/install and restart to load the layout change.
 
 ## Match Inspection dot-to-indicator highlighting — 2026-12-07
 
