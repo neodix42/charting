@@ -25,15 +25,17 @@ const hitDistance=(x:number,y:number,ax:number,ay:number,bx=ax,by=ay)=>{
  return Math.hypot(x-ax-t*dx,y-ay-t*dy);
 };
 
-export function ComparisonChart({result,hiddenAssets,onToggleAsset,chartId='single',title,height=460,fillAvailable=false,cursor=null,onCursorChange,riseDays}:{result:ComparisonResult;hiddenAssets:ReadonlySet<string>;onToggleAsset:(symbol:string)=>void;chartId?:string;title?:string;height?:number;fillAvailable?:boolean;cursor?:ComparisonCursor|null;onCursorChange?:(chartId:string,position:CursorPosition|null)=>void;riseDays?:ReadonlyMap<string,readonly number[]>}){
+export function ComparisonChart({result,hiddenAssets,onToggleAsset,chartId='single',title,height=460,fillAvailable=false,cursor=null,onCursorChange,legendHoverId,onLegendHover,riseDays}:{result:ComparisonResult;hiddenAssets:ReadonlySet<string>;onToggleAsset:(symbol:string)=>void;chartId?:string;title?:string;height?:number;fillAvailable?:boolean;cursor?:ComparisonCursor|null;onCursorChange?:(chartId:string,position:CursorPosition|null)=>void;legendHoverId?:string;onLegendHover:(chartId:string,id:string|null)=>void;riseDays?:ReadonlyMap<string,readonly number[]>}){
  const host=useRef<HTMLDivElement>(null),chartRef=useRef<IChartApi|null>(null),fontSize=useAppearanceFontSize();
  const applyVisibility=useRef<((hidden:ReadonlySet<string>)=>void)|null>(null),applyCursor=useRef<((cursor:ComparisonCursor|null)=>void)|null>(null),applyMarkers=useRef<((days:ReadonlyMap<string,readonly number[]>|undefined)=>void)|null>(null),clearPointer=useRef<(()=>void)|null>(null),cursorCallback=useRef(onCursorChange);
  useEffect(()=>{cursorCallback.current=onCursorChange;},[onCursorChange]);
- const [error,setError]=useState(''),[hover,setHover]=useState<number|null>(null),[focus,setFocus]=useState<string|null>(null);
+ const applyHighlight=useRef<((id:string|null)=>void)|null>(null);
+ const [error,setError]=useState(''),[hover,setHover]=useState<number|null>(null);
+ const focus=legendHoverId??cursor?.id??null;
  const usable=result.series.filter(series=>!series.error&&series.points.some(point=>point.pct!==null));
  useEffect(()=>{
   if(!host.current||!usable.length)return;
-  setError('');setHover(null);setFocus(null);
+  setError('');setHover(null);
   const palette=getThemePalette(document.documentElement.dataset.theme??'light'),themeOptions=chartThemeOptions(palette);
   let plotWidth=Math.max(280,host.current.clientWidth),plotHeight=fillAvailable?Math.max(180,host.current.clientHeight):height;
   const chart=createChart(host.current,{...themeOptions,width:plotWidth,height:plotHeight,
@@ -79,10 +81,10 @@ export function ComparisonChart({result,hiddenAssets,onToggleAsset,chartId='sing
      // pointer event or explicit clear finish before processing another hit.
      try{for(const item of plotted)if(item.id===previous||item.id===symbol)item.line.applyOptions({lineWidth:item.id===symbol?4:2});}finally{styling=false;}
     }
-    setFocus(symbol);
    };
+   applyHighlight.current=highlight;
    const synchronize=(next:ComparisonCursor|null)=>{
-    currentCursor=next;setHover(next?.time??null);highlight(next?.id??null);
+    currentCursor=next;setHover(next?.time??null);
     appliedCursor={requestedTime:next?.time??null,owner:next?.owner??null,normalizedY:next?.normalizedY??null,visible:false,time:null,x:null,y:null,price:null,anchorId:null,reason:next?'unavailable':'inactive'};
     const hide=(reason:string)=>{appliedCursor.reason=reason;synchronizing=true;try{chart.clearCrosshairPosition();}finally{synchronizing=false;}};
     if(!next){hide('inactive');return;}
@@ -111,7 +113,7 @@ export function ComparisonChart({result,hiddenAssets,onToggleAsset,chartId='sing
    const updateTheme=()=>{const next=getThemePalette(document.documentElement.dataset.theme??'light');chart.applyOptions({...chartThemeOptions(next),leftPriceScale:{borderColor:next.chartBorder},grid:{vertLines:{visible:false},horzLines:{color:next.chartGrid,style:LineStyle.Dotted}}});zeroLine?.applyOptions({color:next.chartBorder});};
    // Keep visibility updates separate from chart creation and fitContent.
    applyVisibility.current=hidden=>{
-    highlight(null);styling=true;
+    styling=true;
     try{
      for(const item of plotted){const visible=!hidden.has(item.id);if(item.visible!==visible){item.visible=visible;item.line.applyOptions({visible});item.dots.applyOptions({visible});updateMarkers(item);}}
      const nextOwner=plotted.find(item=>item.visible);
@@ -163,11 +165,12 @@ export function ComparisonChart({result,hiddenAssets,onToggleAsset,chartId='sing
    chart.subscribeCrosshairMove(mouse);comparisonChartResources.listeners++;chart.timeScale().fitContent();
    if(window.__CRYPTO_TEST__){diagnostic=(time?:number)=>({chartId,height:plotHeight,width:plotWidth,fillAvailable,paneSize:chart.paneSize(),baselineTime:result.baselineTime,lastClosedTime:result.lastClosedTime,x:time===undefined?null:chart.timeScale().timeToCoordinate(time as UTCTimestamp),leftWidth:chart.priceScale('left').width(),logicalRange:chart.timeScale().getVisibleLogicalRange(),referenceSymbol:zeroOwner?.symbol??null,referenceId:zeroOwner?.id??null,hoveredSymbol:plotted.find(item=>item.id===activeSymbol)?.symbol??null,hoveredId:activeSymbol,pointerId,cursor:{...appliedCursor},nativeEvent,series:plotted.map(item=>({id:item.id,symbol:item.symbol,line:item.line.data(),dots:item.dots.data(),markers:item.markers.markers(),visible:item.line.options().visible,dotsVisible:item.dots.options().visible,lineWidth:item.line.options().lineWidth,y:time===undefined||!item.points.has(time)?null:item.line.priceToCoordinate(item.points.get(time)!)}))});diagnosticReaders.set(chartId,diagnostic);}
   }catch(reason){setError(errorText(reason));}
-  return()=>{cursorCallback.current?.(chartId,null);clearPointer.current=null;applyCursor.current=null;applyMarkers.current=null;applyVisibility.current=null;if(resize){resize.disconnect();comparisonChartResources.observers--;}if(theme){theme.disconnect();comparisonChartResources.observers--;}if(mouse){chart.unsubscribeCrosshairMove(mouse);comparisonChartResources.listeners--;}if(diagnostic&&diagnosticReaders.get(chartId)===diagnostic)diagnosticReaders.delete(chartId);for(const plugin of markerPlugins)plugin.detach();chart.remove();chartRef.current=null;comparisonChartResources.charts--;};
+  return()=>{cursorCallback.current?.(chartId,null);clearPointer.current=null;applyCursor.current=null;applyHighlight.current=null;applyMarkers.current=null;applyVisibility.current=null;if(resize){resize.disconnect();comparisonChartResources.observers--;}if(theme){theme.disconnect();comparisonChartResources.observers--;}if(mouse){chart.unsubscribeCrosshairMove(mouse);comparisonChartResources.listeners--;}if(diagnostic&&diagnosticReaders.get(chartId)===diagnostic)diagnosticReaders.delete(chartId);for(const plugin of markerPlugins)plugin.detach();chart.remove();chartRef.current=null;comparisonChartResources.charts--;};
  },[result,chartId,height,fillAvailable]);
  useEffect(()=>{applyVisibility.current?.(hiddenAssets);},[hiddenAssets,result,chartId,height,fillAvailable]);
  useEffect(()=>{applyMarkers.current?.(riseDays);},[riseDays,result,chartId,height,fillAvailable]);
  useEffect(()=>{applyCursor.current?.(cursor);},[cursor,hiddenAssets,result,chartId,height,fillAvailable]);
+ useEffect(()=>{applyHighlight.current?.(focus);},[focus,hiddenAssets,result,chartId,height,fillAvailable]);
  useEffect(()=>{chartRef.current?.applyOptions({layout:{fontSize:chartFontSize(12,fontSize)}});},[fontSize]);
  const date=hover??result.lastClosedTime;
  // A retained closed-data snapshot can outlive its retrieval day. Its label
@@ -183,7 +186,9 @@ export function ComparisonChart({result,hiddenAssets,onToggleAsset,chartId='sing
    const point=series.points.find(point=>point.time===date);
    const id=comparisonIdentity(series.asset),label=comparisonSeriesLabel(series.asset,usable.map(item=>item.asset)),visible=!hiddenAssets.has(id);
    const percent=comparisonPercent(point?.pct),price=`Close ${comparisonPrice(point?.close,series.asset.quoteAsset)}`;
-   return <button type="button" key={id} data-comparison-id={id} aria-label={label} aria-description={`${percent} · ${price} · ${comparisonDate(date)} UTC`} aria-pressed={visible} data-highlighted={visible&&focus===id} title={`${comparisonSource(series.asset)} · ${series.asset.nativeId}`} onClick={()=>onToggleAsset(id)}><i style={{background:visible?comparisonColor(comparisonIdentity(series.asset)):'var(--muted)'}}/><strong className="comparison-legend-name" title={label}>{label}</strong><span className={`comparison-legend-percent ${(point?.pct??0)<0?'down':'up'}`} title={`${percent} · ${comparisonDate(date)} UTC`}>{percent}</span><small className="comparison-legend-price" title={`${price} · ${comparisonDate(date)} UTC`}>{price}</small></button>;
+   return <button type="button" key={id} data-comparison-id={id} aria-label={label} aria-description={`${percent} · ${price} · ${comparisonDate(date)} UTC`} aria-pressed={visible} data-highlighted={visible&&focus===id} title={`${comparisonSource(series.asset)} · ${series.asset.nativeId}`}
+    onPointerEnter={event=>{if(visible&&event.pointerType!=='touch')onLegendHover(chartId,id);}} onPointerLeave={()=>onLegendHover(chartId,null)} onPointerCancel={()=>onLegendHover(chartId,null)}
+    onClick={()=>onToggleAsset(id)}><i style={{background:visible?comparisonColor(id):'var(--muted)'}}/><strong className="comparison-legend-name" title={label}>{label}</strong><span className={`comparison-legend-percent ${(point?.pct??0)<0?'down':'up'}`} title={`${percent} · ${comparisonDate(date)} UTC`}>{percent}</span><small className="comparison-legend-price" title={`${price} · ${comparisonDate(date)} UTC`}>{price}</small></button>;
   })}</div>
   <p className="comparison-readout" aria-live="off" title={readout}>{readout}</p>
  </div>;

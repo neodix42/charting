@@ -1,4 +1,12 @@
-# Implementation status — updated 2026-12-08
+# Implementation status — updated 2026-12-10
+
+## Comparison legend hover and shared workspace crosshair — 2026-12-10
+
+Hovering a Comparison legend entry highlights the corresponding line in Single chart and in every Four charts panel that shows that source. Hover preserves zoom and the visibility toggle. Comparison continues to share the UTC crosshair date across its overview panels.
+
+The regular chart grid now shares the crosshair by default. Visible charts in the active tab show the hovered timestamp or the loaded candle that contains it when timeframes differ. Each recipient uses its own time and price scales, and removes the shared crosshair when the hovered time goes out of view. Pointer ownership and registration follow the mounted chart grid. APP_README and D257 document the behavior.
+
+Verification passed for 439 frontend unit tests, TypeScript, ESLint, 61 Comparison browser cases and 37 workspace and chart browser cases. The workspace checks covered the painted crosshair, mixed timeframes, viewport overlap, pointer ownership, drawings, readouts, and lease cleanup across 200 tab switches. An initial pixel-gap case timed out and passed in the stable rerun. The production frontend build and Linux Wails compile passed using the project-local GTK/WebKit SDK. The production-root Go race suite passed with `run_native_go test -race -tags webkit2_41 .`. Browser reports and the Linux build are under `.tools/verification/chart-hover-crosshair/`. Desktop interaction and live market checks were unrun.
 
 ## FreeCryptoAPI charts and Screener — 2026-12-08
 

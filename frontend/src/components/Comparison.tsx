@@ -17,6 +17,7 @@ export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visib
  const [layout,setLayout]=useState<'overview'|'single'>('overview'),[overview,setOverview]=useState<ComparisonOverview|null>(null),[endTime,setEndTime]=useState(0),[utcRefresh,setUtcRefresh]=useState(0);
  const [viewError,setViewError]=useState(''),[catalogError,setCatalogError]=useState(''),[loadError,setLoadError]=useState(''),[saveError,setSaveError]=useState(''),[reload,setReload]=useState(0),[catalogReload,setCatalogReload]=useState(0),[refresh,setRefresh]=useState(0);
  const [hiddenAssets,setHiddenAssets]=useState<ReadonlySet<string>>(()=>new Set()),[pickerSource,setPickerSource]=useState('all'),[sharedCursor,setSharedCursor]=useState<ComparisonCursor|null>(null);
+ const [legendHover,setLegendHover]=useState<{owner:string;id:string}|null>(null);
  const [snapshotBusy,setSnapshotBusy]=useState(false),[snapshotError,setSnapshotError]=useState(''),[snapshotPeriod,setSnapshotPeriod]=useState<SnapshotPeriodSelection|null>(null);
  const snapshotLock=useRef(false),snapshotPeriodOrigin=useRef<HTMLButtonElement>(null);
  const [rotation,setRotation]=useState<RotationSelection|null>(null),rotationOrigin=useRef<HTMLButtonElement>(null);
@@ -76,9 +77,11 @@ export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visib
   const timer=setTimeout(()=>setUtcRefresh(value=>value+1),next-Date.now());return()=>clearTimeout(timer);
  },[visible,suspended,ready,utcRefresh]);
  const edit=(patch:Partial<ComparisonView>)=>{const next={...draft.current,...patch};if(JSON.stringify(next)===JSON.stringify(draft.current))return;draft.current=next;setView(next);writer.current!.edit(next);};
- const toggleAsset=(symbol:string)=>{setSharedCursor(null);setHiddenAssets(previous=>{const next=new Set(previous);if(next.has(symbol))next.delete(symbol);else next.add(symbol);return next;});};
+ const toggleAsset=(symbol:string)=>{setSharedCursor(null);setLegendHover(null);setHiddenAssets(previous=>{const next=new Set(previous);if(next.has(symbol))next.delete(symbol);else next.add(symbol);return next;});};
  const moveCursor=(owner:string,position:Omit<ComparisonCursor,'owner'>|null)=>setSharedCursor(previous=>position?(previous?.owner===owner&&previous.time===position.time&&previous.id===position.id&&previous.normalizedY===position.normalizedY?previous:{owner,...position}):previous?.owner===owner?null:previous);
+ const hoverLegend=(owner:string,id:string|null)=>setLegendHover(previous=>id===null?(previous?.owner===owner?null:previous):{owner,id});
  useEffect(()=>{setSharedCursor(null);},[visible,suspended,layout]);
+ useEffect(()=>{setLegendHover(null);},[visible,suspended,layout,result,overview,snapshotPeriod,rotation]);
  useEffect(()=>{if(!visible||suspended){setSnapshotPeriod(null);setRotation(null);}},[visible,suspended]);
  const weeks=Number(weeksInput),invalidWeeks=!Number.isInteger(weeks)||weeks<1||weeks>104;
  const markets=catalog?.markets??catalog?.assets??[];
@@ -136,13 +139,13 @@ export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visib
    {loadError&&<p className="screener-error" role="alert">{loadError} <button type="button" onClick={()=>setRefresh(value=>value+1)}>Retry daily data</button></p>}
    {layout==='single'&&!!seriesErrors.length&&<ul className="comparison-series-errors" aria-label="Unavailable comparison assets">{seriesErrors.map(series=><li key={comparisonIdentity(series.asset)}><strong>{comparisonSeriesLabel(series.asset,result?.series.map(item=>item.asset)??[])}</strong> · {series.error}</li>)}</ul>}
    {layout==='single'&&result?.warnings.filter(warning=>!catalog?.warnings.includes(warning)).map(warning=><p className="comparison-warning" key={warning} role="status">{warning}</p>)}
-   {layout==='single'&&visible&&!suspended&&result&&hasData&&<ComparisonChart result={result} cursor={sharedCursor} onCursorChange={moveCursor} riseDays={riseDays} hiddenAssets={hiddenAssets} onToggleAsset={toggleAsset}/>}
+   {layout==='single'&&visible&&!suspended&&result&&hasData&&<ComparisonChart result={result} cursor={sharedCursor} onCursorChange={moveCursor} legendHoverId={legendHover?.id} onLegendHover={hoverLegend} riseDays={riseDays} hiddenAssets={hiddenAssets} onToggleAsset={toggleAsset}/>}
    {layout==='overview'&&visible&&!suspended&&overview&&<div className="comparison-grid" aria-label="Comparison periods">{overview.panels.map(panel=>{
     const errors=panel.series.filter(series=>series.error),available=panel.series.some(series=>!series.error&&series.points.some(point=>point.pct!==null));
     return <section className="comparison-panel" key={panel.weeks} data-comparison-weeks={panel.weeks} aria-label={`${panel.weeks}-week comparison`}>
      {!!errors.length&&<ul className="comparison-series-errors" aria-label="Unavailable comparison assets">{errors.map(series=><li key={comparisonIdentity(series.asset)}><strong>{comparisonSeriesLabel(series.asset,panel.series.map(item=>item.asset))}</strong> · {series.error}</li>)}</ul>}
      {panel.warnings.filter(warning=>!catalog?.warnings.includes(warning)).map(warning=><p className="comparison-warning" key={warning} role="status">{warning}</p>)}
-     {available?<ComparisonChart chartId={`weeks-${panel.weeks}`} title={`${panel.weeks} weeks`} fillAvailable result={panel} cursor={sharedCursor} onCursorChange={moveCursor} riseDays={riseDays} hiddenAssets={hiddenAssets} onToggleAsset={toggleAsset}/>:<div className="comparison-empty"><h2>{panel.weeks} weeks</h2><p>No comparable daily data. Each asset needs a real closing price on {comparisonDate(panel.baselineTime)} UTC.</p></div>}
+     {available?<ComparisonChart chartId={`weeks-${panel.weeks}`} title={`${panel.weeks} weeks`} fillAvailable result={panel} cursor={sharedCursor} onCursorChange={moveCursor} legendHoverId={legendHover?.id} onLegendHover={hoverLegend} riseDays={riseDays} hiddenAssets={hiddenAssets} onToggleAsset={toggleAsset}/>:<div className="comparison-empty"><h2>{panel.weeks} weeks</h2><p>No comparable daily data. Each asset needs a real closing price on {comparisonDate(panel.baselineTime)} UTC.</p></div>}
     </section>;
    })}</div>}
    {ready&&!view.assets.length&&<div className="comparison-empty"><h2>Add assets to compare</h2><p>Choose assets using Add asset. Your weeks selection will be kept.</p></div>}

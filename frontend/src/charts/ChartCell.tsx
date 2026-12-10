@@ -4,8 +4,8 @@ import type {TradeRecord} from '../workspace/tradeHistory';
 import {chartFontSize} from '../workspace/appearance';
 import {getThemePalette} from '../workspace/themes';
 import {chartThemeOptions} from './theme';
-import {useEffect,useRef,useState} from 'react';
-import {createChart,CandlestickSeries,LineSeries,HistogramSeries,PriceScaleMode,CrosshairMode,type IChartApi,type ISeriesApi,type Time,type UTCTimestamp} from 'lightweight-charts';
+import {useContext,useEffect,useRef,useState} from 'react';
+import {createChart,CandlestickSeries,LineSeries,HistogramSeries,PriceScaleMode,CrosshairMode,type IChartApi,type ISeriesApi,type MouseEventParams,type Time,type UTCTimestamp} from 'lightweight-charts';
 import type {Backend,Candle,ChartConfig,DrawingConfig,DrawingType,Exchange,Health,IndicatorConfig,IndicatorType,Instrument,View,Workspace} from '../types';
 import {errorText,feedKey,intervals,intervalSeconds} from '../types';
 import {CandleBatcher,MarketBridge,marketDiagnostics,mergeBars,keyOf} from '../bridge/market';
@@ -31,6 +31,7 @@ import {DukascopyTradingHours} from './DukascopyTradingHours';
 import {DukascopyMarginOverlay} from './DukascopyMarginOverlay';
 import {HyperliquidMarginOverlay} from './HyperliquidMarginOverlay';
 import {ChartQuoteLegend} from './ChartQuoteLegend';
+import {containingCandleTime,WorkspaceCrosshairContext,type WorkspaceCrosshairPosition} from './workspaceCrosshair';
 import {calculatedLabel,chartInstrumentIntervals,isCalculatedInstrument,isSyntheticFamily,SYNTHETIC_CATEGORY} from '../workspace/syntheticInstruments';
 const matchesDrawing=(drawing:DrawingConfig,config:ChartConfig)=>drawing.exchange===config.exchange&&drawing.market===config.market&&drawing.instrument===config.instrument;
 export const viewportCaptures=new Map<string,()=>void>();
@@ -41,6 +42,8 @@ function formatter(zone:string,withDate=true){const timeZone=zone==='system'?Int
 function freshness(value:number|string|undefined){if(!value)return 'no messages';const time=typeof value==='number'?(value<1e12?value*1000:value):Date.parse(value);if(!Number.isFinite(time))return String(value);const seconds=Math.max(0,Math.floor((Date.now()-time)/1000));return seconds<60?`${seconds}s ago`:seconds<3600?`${Math.floor(seconds/60)}m ago`:`${Math.floor(seconds/3600)}h ago`;}
 export function ChartCell(p:Props){
  const readoutHost=useRef<HTMLDivElement>(null);
+ const workspaceCrosshair=useContext(WorkspaceCrosshairContext);
+ const refreshSharedCrosshair=useRef<()=>void>(()=>{}),leavePlot=useRef<()=>void>(()=>{});
  const {config:c,api,market}=p;const host=useRef<HTMLDivElement>(null);const chart=useRef<IChartApi|null>(null);const candleSeries=useRef<ISeriesApi<'Candlestick'>|null>(null);const lineSeries=useRef<ISeriesApi<'Line'>|null>(null);const volumeSeries=useRef<ISeriesApi<'Histogram'>|null>(null);const indicatorLayer=useRef<IndicatorLayer|null>(null);const allBars=useRef<Candle[]>([]);const crosshairTime=useRef<number|null>(null);const options=useRef(p);options.current=p;const generation=useRef(0);const applying=useRef(false);const initialized=useRef(false);const restoringHistorical=useRef(false);const viewportTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);const requestOlder=useRef<()=>void>(()=>{});const followingLive=useRef(c.view.mode==='live');const latestRequest=useRef(0);const gapKey=JSON.stringify(p.workspace.chartRightGap??DEFAULT_CHART_RIGHT_GAP);const appliedGapKey=useRef(gapKey);const lastSpacing=useRef(c.view.barSpacing);
  const [health,setHealth]=useState<Health>({state:'loading'}),[readout,setReadout]=useState<Candle|null>(null),[retry,setRetry]=useState(0),[products,setProducts]=useState<Instrument[]>(()=>cachedInstruments(c.exchange)??[]),[catalogError,setCatalogError]=useState(''),[historyState,setHistoryState]=useState(''),[,tick]=useState(0);
  const [indicatorValues,setIndicatorValues]=useState<IndicatorReadout[]>([]);
@@ -69,6 +72,11 @@ export function ChartCell(p:Props){
   setReadout(time===null?null:allBars.current.find(bar=>bar.time===time)??null);
   setIndicatorValues(indicatorLayer.current?.readout(time)??[]);
  };
+ const readCrosshairAt=(time:number|null)=>{
+  if(crosshairTime.current===time)return;
+  crosshairTime.current=time;
+  refreshReadout();
+ };
  const applyWorkspaceGap=()=>{const ca=chart.current,last=allBars.current.at(-1);if(!ca||!last||!followingLive.current)return;applyRightGap(ca.timeScale(),last.time as UTCTimestamp,options.current.workspace.chartRightGap??DEFAULT_CHART_RIGHT_GAP);lastSpacing.current=ca.timeScale().options().barSpacing;};
  const capture=()=>{const chartApi=chart.current,config=options.current.config;if(!chartApi||applying.current)return;const indicators=indicatorLayer.current?.capturePaneLayout(config.indicators??[]);if(!initialized.current||restoringHistorical.current){if(indicators)options.current.onChange({indicators});return;}const ts=chartApi.timeScale(),range=ts.getVisibleRange(),from=timeNumber(range?.from),to=timeNumber(range?.to);const last=allBars.current.at(-1);const live=last?latestCandleVisible(ts,last.time as UTCTimestamp):config.view.mode==='live';followingLive.current=live;const view:View={mode:live?'live':'historical',fromSec:from===null?null:Math.floor(from),toSec:to===null?null:Math.floor(to),barSpacing:Math.min(100,Math.max(1,ts.options().barSpacing)),rightOffset:Math.min(5000,Math.max(-5000,ts.scrollPosition()))};const priceScale=capturePriceScale(chartApi.priceScale('right'),config.priceScale);if(indicators||JSON.stringify(view)!==JSON.stringify(config.view)||JSON.stringify(priceScale)!==JSON.stringify(config.priceScale))options.current.onChange({view,priceScale,...(indicators?{indicators}:{})});};
  const renderBars=(incoming:Candle[],replace:boolean,window?:'oldest'|'newest')=>{
@@ -87,6 +95,7 @@ export function ChartCell(p:Props){
    else if(!followingLive.current)restoreTimeViewport(ca.timeScale(),viewport);
    else if(followingLive.current)applyWorkspaceGap();
   }finally{applying.current=false;}
+  refreshSharedCrosshair.current();
  };
  const renderRef=useRef(renderBars);renderRef.current=renderBars;
  useEffect(()=>{
@@ -97,14 +106,76 @@ export function ChartCell(p:Props){
   tradeLayer.current=new TradeLevelLayer(candleSeries.current);
   drawingLayer.current=new DrawingLayer(ca,candleSeries.current,(type,points)=>{const config=options.current.config,drawings=config.drawings??[];if(drawings.length<MAX_DRAWINGS)options.current.onChange({drawings:[...drawings,{id:crypto.randomUUID(),type,exchange:config.exchange,market:config.market,instrument:config.instrument,points}]});setDrawingTool(null);},()=>setDrawingTool(null),(id,points)=>{const config=options.current.config,drawings=config.drawings??[];if(!drawings.some(drawing=>drawing.id===id&&matchesDrawing(drawing,config)))return;options.current.onChange({drawings:drawings.map(drawing=>drawing.id===id?{...drawing,points}:drawing)});},(active,editing=false)=>{setMovingDrawing(active&&!editing);setResizingDrawing(active&&editing);},setSelectedDrawing,id=>{const config=options.current.config,drawings=config.drawings??[];if(!drawings.some(drawing=>drawing.id===id&&matchesDrawing(drawing,config)))return;options.current.onChange({drawings:drawings.filter(drawing=>drawing.id!==id)});});
   if(window.__CRYPTO_TEST__)drawingDiagnostics.set(c.id,drawingLayer.current);
-  const resize=new ResizeObserver(entries=>{const rect=entries[0]?.contentRect;if(rect&&rect.width>0&&rect.height>0){ca.resize(Math.floor(rect.width),Math.floor(rect.height));if(followingLive.current){applying.current=true;try{applyWorkspaceGap();}finally{applying.current=false;}}}});resize.observe(host.current);
-  const sizeChange=()=>{if(!followingLive.current)return;applying.current=true;try{applyWorkspaceGap();}finally{applying.current=false;}};ca.timeScale().subscribeSizeChange(sizeChange);
-  const crosshair=(event:Parameters<IChartApi['subscribeCrosshairMove']>[0] extends (arg:infer U)=>void?U:never)=>{if(!event.point&&readoutHost.current?.matches(':hover'))return;const time=timeNumber(event.time);if(crosshairTime.current===time)return;crosshairTime.current=time;refreshReadout();};
-  const rangeChange=()=>{if(applying.current)return;const spacing=ca.timeScale().options().barSpacing,zoomed=Math.abs(spacing-lastSpacing.current)>.00001;lastSpacing.current=spacing;if(zoomed&&followingLive.current){applying.current=true;try{applyWorkspaceGap();}finally{applying.current=false;}}else if(initialized.current&&!restoringHistorical.current){const last=allBars.current.at(-1);if(last&&followingLive.current&&!latestCandleVisible(ca.timeScale(),last.time as UTCTimestamp))followingLive.current=false;}if(viewportTimer.current)clearTimeout(viewportTimer.current);viewportTimer.current=setTimeout(capture,80);const range=ca.timeScale().getVisibleLogicalRange();if(range&&range.from<40)requestOlder.current();};
+  const target=host.current,scale=ca.timeScale();
+  let showingPeerCrosshair=false,refreshFrame:number|undefined;
+  let localPointer:{point:NonNullable<MouseEventParams<Time>['point']>;paneIndex?:number}|null=null;
+  const publishLocalPointer=()=>{
+   if(!workspaceCrosshair||!localPointer)return;
+   const {point:{x,y},paneIndex=0}=localPointer;
+   if(paneIndex>0&&paneIndex>=ca.panes().length){workspaceCrosshair.clear(c.id);return;}
+   const pane=ca.paneSize(paneIndex),time=scale.coordinateToTime(x);
+   if(typeof time==='number'&&x>=0&&x<pane.width&&y>=0&&y<pane.height){
+    workspaceCrosshair.move(c.id,{time,heightRatio:Math.min(1,y/Math.max(1,pane.height-1))});
+   }else workspaceCrosshair.clear(c.id);
+  };
+  leavePlot.current=()=>{
+   localPointer=null;
+   workspaceCrosshair?.clear(c.id);
+   if(!showingPeerCrosshair)readCrosshairAt(null);
+  };
+  const clearPeerCrosshair=()=>{
+   if(!showingPeerCrosshair)return;
+   showingPeerCrosshair=false;
+   ca.clearCrosshairPosition();
+   readCrosshairAt(null);
+  };
+  const applyPeerCrosshair=(position:WorkspaceCrosshairPosition|null)=>{
+   if(position)localPointer=null;
+   if(!position||!allBars.current.length||!target.clientWidth||!target.clientHeight){clearPeerCrosshair();return;}
+   const config=options.current.config,series=config.chartType==='line'?lineSeries.current:candleSeries.current;
+   const time=scale.timeToIndex(position.time,false)!==null?position.time:containingCandleTime(allBars.current,position.time,intervalSeconds[config.timeframe]);
+   const pane=ca.paneSize(),x=time===null?null:scale.timeToCoordinate(time);
+   // Guard the native fallback to a neighboring bar or a viewport edge.
+   if(!series||time===null||x===null||x<0||x>=pane.width||pane.height<=0){clearPeerCrosshair();return;}
+   const price=series.coordinateToPrice(position.heightRatio*(pane.height-1));
+   if(price===null||!Number.isFinite(price)){clearPeerCrosshair();return;}
+   ca.setCrosshairPosition(price,time,series);
+   showingPeerCrosshair=true;
+   readCrosshairAt(time);
+  };
+  const unregisterCrosshair=workspaceCrosshair?.register(c.id,applyPeerCrosshair);
+  refreshSharedCrosshair.current=()=>{
+   if(!workspaceCrosshair||refreshFrame!==undefined)return;
+   refreshFrame=requestAnimationFrame(()=>{
+    refreshFrame=undefined;
+    if(workspaceCrosshair.owns(c.id))publishLocalPointer();
+    else workspaceCrosshair.refresh(c.id);
+   });
+  };
+  const resize=new ResizeObserver(entries=>{const rect=entries[0]?.contentRect;if(rect&&rect.width>0&&rect.height>0){ca.resize(Math.floor(rect.width),Math.floor(rect.height));if(followingLive.current){applying.current=true;try{applyWorkspaceGap();}finally{applying.current=false;}}}refreshSharedCrosshair.current();});resize.observe(target);
+  const sizeChange=()=>{if(!followingLive.current)return;applying.current=true;try{applyWorkspaceGap();}finally{applying.current=false;}};scale.subscribeSizeChange(sizeChange);
+  const crosshair=(event:MouseEventParams<Time>)=>{
+   if(event.sourceEvent&&event.point){
+    showingPeerCrosshair=false;
+    localPointer={point:event.point,paneIndex:event.paneIndex};
+    publishLocalPointer();
+   }else if(showingPeerCrosshair){
+    // Data and layout updates can move a native cursor by pixel. Restore its
+    // shared time after the model finishes updating without taking ownership.
+    refreshSharedCrosshair.current();
+    return;
+   }else if(!event.point){
+    localPointer=null;
+    workspaceCrosshair?.clear(c.id);
+    if(readoutHost.current?.matches(':hover'))return;
+   }
+   readCrosshairAt(timeNumber(event.time));
+  };
+  const rangeChange=()=>{refreshSharedCrosshair.current();if(applying.current)return;const spacing=scale.options().barSpacing,zoomed=Math.abs(spacing-lastSpacing.current)>.00001;lastSpacing.current=spacing;if(zoomed&&followingLive.current){applying.current=true;try{applyWorkspaceGap();}finally{applying.current=false;}}else if(initialized.current&&!restoringHistorical.current){const last=allBars.current.at(-1);if(last&&followingLive.current&&!latestCandleVisible(scale,last.time as UTCTimestamp))followingLive.current=false;}if(viewportTimer.current)clearTimeout(viewportTimer.current);viewportTimer.current=setTimeout(capture,80);const range=scale.getVisibleLogicalRange();if(range&&range.from<40)requestOlder.current();};
   const pointerUp=()=>capture();ca.subscribeCrosshairMove(crosshair);ca.timeScale().subscribeVisibleLogicalRangeChange(rangeChange);host.current.addEventListener('pointerup',pointerUp);viewportCaptures.set(c.id,capture);
   if(window.__CRYPTO_TEST__){chartPriceScaleDiagnostics.set(c.id,ca.priceScale('right'));chartGapDiagnostics.set(c.id,{read:()=>{const last=allBars.current.at(-1);if(!last)return null;const geometry=readRightGap(ca.timeScale(),last.time as UTCTimestamp);if(!geometry)return null;const gap=options.current.workspace.chartRightGap??DEFAULT_CHART_RIGHT_GAP;return {...geometry,id:c.id,...gap,effectiveGapBars:effectiveRightGapBars(gap,geometry.barSpacing,geometry.timeScaleWidth),followingLive:followingLive.current,latestTime:last.time};},zoom:barSpacing=>{ca.timeScale().applyOptions({barSpacing});},pan:position=>{ca.timeScale().scrollToPosition(position,false);}});}
-  const target=host.current;return ()=>{capture();viewportCaptures.delete(c.id);chartGapDiagnostics.delete(c.id);chartPriceScaleDiagnostics.delete(c.id);drawingDiagnostics.delete(c.id);if(viewportTimer.current)clearTimeout(viewportTimer.current);resize.disconnect();target.removeEventListener('pointerup',pointerUp);ca.unsubscribeCrosshairMove(crosshair);ca.timeScale().unsubscribeVisibleLogicalRangeChange(rangeChange);ca.timeScale().unsubscribeSizeChange(sizeChange);tradeLayer.current?.dispose();tradeLayer.current=null;drawingLayer.current?.dispose();drawingLayer.current=null;indicatorLayer.current?.dispose();indicatorLayer.current=null;ca.remove();chart.current=null;candleSeries.current=null;lineSeries.current=null;volumeSeries.current=null;marketDiagnostics.chartInstances--;};
- },[]);
+  return ()=>{unregisterCrosshair?.();refreshSharedCrosshair.current=()=>{};leavePlot.current=()=>{};if(refreshFrame!==undefined)cancelAnimationFrame(refreshFrame);capture();viewportCaptures.delete(c.id);chartGapDiagnostics.delete(c.id);chartPriceScaleDiagnostics.delete(c.id);drawingDiagnostics.delete(c.id);if(viewportTimer.current)clearTimeout(viewportTimer.current);resize.disconnect();target.removeEventListener('pointerup',pointerUp);ca.unsubscribeCrosshairMove(crosshair);scale.unsubscribeVisibleLogicalRangeChange(rangeChange);scale.unsubscribeSizeChange(sizeChange);tradeLayer.current?.dispose();tradeLayer.current=null;drawingLayer.current?.dispose();drawingLayer.current=null;indicatorLayer.current?.dispose();indicatorLayer.current=null;ca.remove();chart.current=null;candleSeries.current=null;lineSeries.current=null;volumeSeries.current=null;marketDiagnostics.chartInstances--;};
+ },[workspaceCrosshair]);
  useEffect(()=>{const layer=tradeLayer.current,series=c.chartType==='line'?lineSeries.current:candleSeries.current;if(!layer||!series)return;layer.setSeries(series);layer.update(tradeLevels,getThemePalette(p.workspace.theme));},[c.exchange,c.market,c.instrument,c.chartType,p.tradeRows,p.workspace.theme,calculated]);
  useEffect(()=>{drawingLayer.current?.setSeries(c.chartType==='line'?lineSeries.current!:candleSeries.current!);updateDrawings();},[c.drawings,c.chartType,c.indicators]);
  useEffect(()=>{drawingLayer.current?.setTool(drawingTool);},[drawingTool]);
@@ -125,7 +196,8 @@ export function ChartCell(p:Props){
  },[p.workspace.theme,p.workspace.fontSize]);
  useEffect(()=>{const ca=chart.current;if(!ca)return;ca.applyOptions({localization:{timeFormatter:(time:Time)=>formatter(p.workspace.displayTimezone)(Number(time))},timeScale:{tickMarkFormatter:(time:Time,type:number)=>{const zone=p.workspace.displayTimezone==='system'?Intl.DateTimeFormat().resolvedOptions().timeZone:p.workspace.displayTimezone;return new Intl.DateTimeFormat('en-GB',{timeZone:zone,...(type===0?{year:'numeric'} as const:type===1?{month:'short',year:'2-digit'} as const:type===2?{day:'2-digit',month:'short'} as const:{hour:'2-digit',minute:'2-digit',hourCycle:'h23'} as const)}).format(new Date(Number(time)*1000));},shiftVisibleRangeOnNewBar:c.view.mode==='live'}});ca.priceScale('right',0).applyOptions({mode:c.priceScale.mode==='log'?PriceScaleMode.Logarithmic:PriceScaleMode.Normal,autoScale:c.priceScale.autoScale});const minMove=Number.isFinite(increment)&&increment>0?increment:.01;const priceFormat=c.exchange==='freecryptoapi'?referencePriceFormat(allBars.current):{type:'price' as const,minMove,precision};candleSeries.current?.applyOptions({visible:c.chartType==='candlestick',priceFormat});lineSeries.current?.applyOptions({visible:c.chartType==='line',priceFormat});volumeSeries.current?.applyOptions({visible:c.showVolume&&!volumeUnavailable});if(!c.priceScale.autoScale&&c.priceScale.manualRange)ca.priceScale('right').setVisibleRange({from:c.priceScale.manualRange.min,to:c.priceScale.manualRange.max});},[p.workspace.displayTimezone,c.chartType,c.showVolume,c.priceScale.mode,c.priceScale.autoScale,c.view.mode,increment,precision,calculated,c.exchange,volumeUnavailable]);
  useEffect(()=>{
-  const gen=++generation.current;let cancelled=false,inHistory=false,moreHistory=true;setHealth({state:'loading'});setHealthIdentity(keyOf(feedKey(c)));setHistoryState('');initialized.current=false;restoringHistorical.current=c.view.mode==='historical';followingLive.current=c.view.mode==='live';allBars.current=[];crosshairTime.current=null;setBarCount(0);candleSeries.current?.setData([]);lineSeries.current?.setData([]);volumeSeries.current?.setData([]);indicatorLayer.current?.update([],c.indicators??[],c.timeframe);drawingLayer.current?.setTool(null);setDrawingTool(null);updateDrawings();refreshReadout();
+  workspaceCrosshair?.clear(c.id);
+  const gen=++generation.current;let cancelled=false,inHistory=false,moreHistory=true;setHealth({state:'loading'});setHealthIdentity(keyOf(feedKey(c)));setHistoryState('');initialized.current=false;restoringHistorical.current=c.view.mode==='historical';followingLive.current=c.view.mode==='live';allBars.current=[];crosshairTime.current=null;setBarCount(0);candleSeries.current?.setData([]);lineSeries.current?.setData([]);volumeSeries.current?.setData([]);indicatorLayer.current?.update([],c.indicators??[],c.timeframe);drawingLayer.current?.setTool(null);setDrawingTool(null);updateDrawings();refreshReadout();refreshSharedCrosshair.current();
   const key=feedKey(c),step=intervalSeconds[c.timeframe],to=c.view.mode==='historical'&&c.view.toSec!==null?c.view.toSec+step:Math.floor(Date.now()/1000),from=c.view.mode==='historical'&&c.view.fromSec!==null?Math.max(0,c.view.fromSec-step*30):historyFrom(c.exchange,c.timeframe,to,500);
   const batch=new CandleBatcher(bars=>{if(!cancelled&&generation.current===gen)renderRef.current(bars,false);});
   const subscription=market.attach(c.id,gen,key,from,to,(snapshot,replace)=>{if(cancelled||generation.current!==gen)return;if(snapshot.health)setHealth(snapshot.health);if(replace){batch.flush();renderRef.current(snapshot.bars??[],true);}else batch.push(snapshot.bars??[]);});
@@ -135,7 +207,7 @@ export function ChartCell(p:Props){
    api.GetHistory(requestId,key,historyFrom(key.exchange,key.timeframe,oldest,500),oldest,500).then(result=>{if(cancelled||generation.current!==gen||result.requestId!==requestId||keyOf(result.feedKey)!==keyOf(key))return;batch.flush();const older=(result.bars??[]).filter(b=>b.time<oldest);if(!older.length||!result.moreHistory)moreHistory=false;if(older.length)renderRef.current(older,false,followingLive.current?'newest':'oldest');setHistoryState(moreHistory?(allBars.current.length>=indicatorHistoryLimit(options.current.config.indicators??[],options.current.config.timeframe)?`${allBars.current.length.toLocaleString('en-US')}-bar window · older history remains available`:''):'Beginning of available history');}).catch(e=>{if(!cancelled)setHistoryState(`History: ${errorText(e)}`);}).finally(()=>{inHistory=false;});
   };
   return ()=>{cancelled=true;generation.current++;requestOlder.current=()=>{};batch.close();subscription.close();};
- },[market,api,c.id,c.exchange,c.market,c.instrument,c.timeframe,retry]);
+ },[market,api,c.id,c.exchange,c.market,c.instrument,c.timeframe,retry,workspaceCrosshair]);
  useEffect(()=>{
   let cancelled=false;const gen=generation.current,key=feedKey(c);setWarmupError('');setWarming(false);if(!warmupBars||!allBars.current.length||allBars.current.length>=warmupBars)return;
   setWarming(true);void(async()=>{try{
@@ -172,7 +244,7 @@ export function ChartCell(p:Props){
   {!!c.indicators?.length&&<div className="indicator-list" aria-label="Applied indicators">{c.indicators.map(indicator=><span className="indicator-chip" key={indicator.id} data-indicator-type={indicator.type}><button className="indicator-edit" style={{borderLeftColor:indicator.color}} aria-label={`Edit ${indicatorLabel(indicator)}`} title={barCount<indicatorWarmupBars(indicator,c.timeframe)?`${barCount} bars loaded; ${indicatorWarmupBars(indicator,c.timeframe)} required. ${warming?'Loading older history…':warmupError||'Waiting for market history.'}`:'Edit indicator parameters'} onClick={()=>setIndicatorDialog({type:indicator.type,existing:indicator})}>{indicatorLabel(indicator)}{isCalendarRange(indicator.type)&&!isIntradayPeriod(c.timeframe)&&<span className="indicator-warmup"> · intraday only</span>}{barCount<indicatorWarmupBars(indicator,c.timeframe)&&<span className="indicator-warmup"> · needs {indicatorWarmupBars(indicator,c.timeframe)} bars</span>}</button><button className="indicator-remove" aria-label={`Remove ${indicatorLabel(indicator)}`} title="Remove indicator" onClick={()=>p.onChange({indicators:(c.indicators??[]).filter(value=>value.id!==indicator.id)})}>×</button></span>)}{warmupError&&barCount<warmupBars&&<button className="text-button indicator-history-retry" title={warmupError} aria-label="Retry indicator history" onClick={()=>setWarmupReady(value=>value+1)}>Retry history</button>}</div>}
   {indicatorDialog&&<IndicatorDialog key={indicatorDialog.existing?.id??indicatorDialog.type} {...indicatorDialog} onClose={()=>setIndicatorDialog(null)} onSave={indicator=>{const configs=options.current.config.indicators??[],current=indicatorLayer.current?.capturePaneLayout(configs)??configs;p.onChange({indicators:indicatorDialog.existing?current.map(value=>value.id===indicator.id?{...indicator,...(value.paneStretchFactor!==undefined?{paneStretchFactor:value.paneStretchFactor}:{})}:value):[...current,indicator]});setIndicatorDialog(null);}}/>}
 
-  <div className="chart-plot" onPointerLeave={()=>{crosshairTime.current=null;refreshReadout();}}>
+  <div className="chart-plot" onPointerLeave={()=>leavePlot.current()} onPointerCancel={()=>leavePlot.current()}>
   <div className="chart-canvas" ref={host} data-testid="chart-canvas"/>
   <div className="chart-readout-overlay">
    <div className="ohlcv" ref={readoutHost} aria-label="OHLCV" onWheel={event=>event.stopPropagation()} data-readout-time={crosshairTime.current??readout?.time??''}>{calculated?<span className="quote-type" aria-label="Calculated instrument" title={[metadata?.providerMetadata?.formula,metadata?.providerMetadata?.observationResolution].filter(Boolean).join(' · ')}>{calculatedLabel}</span>:jforex&&<span className="quote-type" aria-label="Price side">Bid</span>}{readout?<>{!calculated&&(readout.synthetic||readout.approximate)&&<span className="quote-type" aria-label="Approximate history">Calculated · Approximate history</span>}<span>O <b>{price(readout.open)}</b></span><span>H <b>{price(readout.high)}</b></span><span>L <b>{price(readout.low)}</b></span><span>C <b className={Number(readout.close)>=Number(readout.open)?'up':'down'}>{price(readout.close)}</b></span>{c.showVolume&&!calculated&&!readout.volumeUnavailable&&<span>V <b>{Number(readout.volume).toLocaleString('en-US',{maximumSignificantDigits:8})}</b> {metadata?.providerMetadata?.volumeUnit||(jforex?'provider units':metadata?.baseAsset||'base')}</span>}</>:<span className="muted">{selectedInstrument} · {c.timeframe} · awaiting {calculated?'downloaded calculated history':jforex?'JForex data':'public market data'}</span>}{indicatorValues.map(item=><span key={`${item.indicatorId}:${item.component}`} data-indicator-id={item.indicatorId} data-component={item.component} title={item.label}>{item.label} <b>{formatIndicatorValue(item.value)}</b></span>)}{readout?.quality!=='authoritative'&&<span className="quality">{readout?.quality}</span>}</div>

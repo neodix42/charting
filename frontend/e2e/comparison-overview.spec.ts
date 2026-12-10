@@ -327,6 +327,43 @@ test('shared hover keeps same-symbol venues distinct and never revives hidden or
  await page.evaluate(()=>(window as any).__testComparisonSeries({}));await refresh.focus();await refresh.press('Enter');await loaded(page,[4,4,4,4]);await highlighted(page,null);expect(await groupCalls(page)).toBe(groups+3);expect((await calls(page)).save).toBe(before.save);
 });
 
+test('hovering a legend name highlights the exact asset in four charts and in single chart mode',async({page})=>{
+ const bybit='bybit|spot|GRAMUSDT',coinbase='coinbase|spot|TON-USD';
+ await saved(page,4,[bybit,coinbase]);await openTestApp(page);await enter(page);await loaded(page,[2,2,2,2]);
+ const groups=await groupCalls(page),before=await calls(page);
+ const ranges=(await charts(page)).map((item:any)=>item.logicalRange);
+ const canvases=await Promise.all(periods.map(weeks=>plot(page,weeks).locator('canvas').first().elementHandle()));
+ const legendEntry=(id:string)=>panel(page).getByLabel('Comparison legend',{exact:true}).locator(`[data-comparison-id="${id}"]`);
+ const name=(weeks:number,id:string)=>region(page,weeks).locator(`[data-comparison-id="${id}"] .comparison-legend-name`);
+
+ await name(2,bybit).hover();
+ await highlighted(page,bybit);
+ await cursorsClear(page);
+ await name(4,coinbase).hover();
+ await highlighted(page,coinbase);
+ await page.mouse.move(0,0);
+ await highlighted(page,null);
+ expect((await charts(page)).map((item:any)=>item.logicalRange)).toEqual(ranges);
+ for(const canvas of canvases)expect(await canvas!.evaluate(element=>element.isConnected)).toBe(true);
+
+ await name(2,bybit).click();
+ await page.mouse.move(0,0);
+ await name(4,bybit).hover();
+ await highlighted(page,null);
+ for(const entry of await legendEntry(bybit).all())await expect(entry).toHaveAttribute('aria-pressed','false');
+ expect(await calls(page)).toEqual(before);
+ expect(await groupCalls(page)).toBe(groups);
+
+ await layout(page,'Single chart').click();
+ await expect(page.getByTestId('comparison-chart')).toHaveCount(1);
+ await legendEntry(coinbase).locator('.comparison-legend-name').hover();
+ await expect(legendEntry(coinbase)).toHaveAttribute('data-highlighted','true');
+ await expect.poll(async()=>(await charts(page))[0].series.map((series:any)=>[series.id,series.lineWidth])).toEqual([[bybit,2],[coinbase,4]]);
+ await page.mouse.move(0,0);
+ await expect(legendEntry(coinbase)).toHaveAttribute('data-highlighted','false');
+ await expect.poll(async()=>(await charts(page))[0].series.every((series:any)=>series.lineWidth===2)).toBe(true);
+});
+
 test('global crosshair uses one exact UTC day and each pane own source ordinate including negative and zero values',async({page},testInfo)=>{
  await saved(page,4,['BTC','ETH']);await page.setViewportSize({width:1920,height:1440});await openTestApp(page);await enter(page);await loaded(page,[2,2,2,2]);const result=await overview(page),latest=result.panels[0].lastClosedTime,time=latest-7*day,before=await calls(page),groups=await groupCalls(page),ranges=(await charts(page)).map((item:any)=>[item.chartId,item.logicalRange]),canvases=await Promise.all(periods.map(weeks=>plot(page,weeks).locator('canvas').first().elementHandle()));
  await moveToLine(page,2,'BTC',time);await hitCursors(page,time,'BTC');expect(new Set((await charts(page)).map((item:any)=>Math.round(item.cursor.x))).size).toBe(4);for(const weeks of periods)await expect(legend(page,weeks,'BTC').locator('.comparison-legend-price')).toHaveText('Close 1,770 USDC');await page.screenshot({path:testInfo.outputPath('comparison-global-crosshair.png')});
