@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,7 +25,7 @@ func TestMarketCapRankedSymbolsCachesRequestedRanks(t *testing.T) {
 		if r.Method != http.MethodGet || r.URL.Path != "/getTop" || r.URL.RawQuery != "top=4" || r.Header.Get("Authorization") != "Bearer fixture-api-key" {
 			t.Errorf("unexpected ranking request %s %s", r.Method, r.URL)
 		}
-		fmt.Fprint(w, `{"status":true,"result":[{"symbol":" sol ","rank":4},{"symbol":"eth","rank":"2"},{"symbol":"BTC","rank":1}]}`)
+		fmt.Fprint(w, `{"status":true,"result":[{"symbol":" sol ","rank":4},{"symbol":"btc","rank":"2"},{"symbol":"ETH","rank":1}]}`)
 		if call > 2 {
 			t.Errorf("unexpected ranking request count %d", call)
 		}
@@ -39,13 +40,13 @@ func TestMarketCapRankedSymbolsCachesRequestedRanks(t *testing.T) {
 		t.Fatalf("invalid limit reached provider, calls = %d, error = %v", calls.Load(), err)
 	}
 	first, err := s.MarketCapRankedSymbols(ctx, 4)
-	if err != nil || !slices.Equal(first, []string{"BTC", "ETH", "SOL"}) {
+	if err != nil || !slices.Equal(first, []string{"ETH", "BTC", "SOL"}) {
 		t.Fatalf("first ranking = %v, %v", first, err)
 	}
 	first[0] = "caller mutation"
 	for _, limit := range []int{3, 4} {
 		ranked, err := s.MarketCapRankedSymbols(ctx, limit)
-		want := []string{"BTC", "ETH"}
+		want := []string{"ETH", "BTC"}
 		if limit == 4 {
 			want = append(want, "SOL")
 		}
@@ -68,13 +69,13 @@ func TestMarketCapRankedSymbolsSharesConcurrentRequests(t *testing.T) {
 			close(started)
 			<-release
 		}
-		fmt.Fprint(w, `{"status":true,"data":{"coins":[{"symbol":"BTC"},{"symbol":"ETH"}]}}`)
+		fmt.Fprint(w, `{"status":true,"data":{"coins":[{"symbol":"SOL"},{"symbol":"BTC"}]}}`)
 	})
 	read := func(ctx context.Context) chan error {
 		result := make(chan error, 1)
 		go func() {
 			got, err := s.MarketCapRankedSymbols(ctx, 2)
-			if err == nil && !slices.Equal(got, []string{"BTC", "ETH"}) {
+			if err == nil && !slices.Equal(got, []string{"SOL", "BTC"}) {
 				err = fmt.Errorf("ranking = %v", got)
 			}
 			result <- err
@@ -147,6 +148,44 @@ func TestMarketCapRankedSymbolsFencesCredentialChanges(t *testing.T) {
 	}
 	if _, err := s.MarketCapRankedSymbols(ctx, 1); err == nil || !strings.Contains(err.Error(), "Settings") {
 		t.Fatalf("removed credential retained ranking, error = %v", err)
+	}
+}
+
+func TestMarketCapRankedSymbolsDoesNotChargeReplacementCredentialForQueuedRequest(t *testing.T) {
+	var calls atomic.Int64
+	s := fixtureService(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		fmt.Fprint(w, `{"result":[{"symbol":"BTC"}]}`)
+	})
+	original, err := s.credentials()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.rankingGate <- struct{}{}
+	// Simulate a key change on disk so the queued lookup's initial credential
+	// capture is observable before ending the earlier ranking operation.
+	if err := os.WriteFile(s.path, []byte(`{"version":1,"apiKey":"queued-fixture-key"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { _, err := s.MarketCapRankedSymbols(ctx, 1); result <- err }()
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	for !s.current(credentials{key: "queued-fixture-key", generation: original.generation + 1}) {
+		select {
+		case <-ctx.Done():
+			t.Fatal("ranking did not capture credentials before waiting")
+		case <-ticker.C:
+		}
+	}
+	if _, err := s.Configure("replacement-fixture-key"); err != nil {
+		t.Fatal(err)
+	}
+	<-s.rankingGate
+	if err := <-result; err == nil || !strings.Contains(err.Error(), "settings changed") || calls.Load() != 0 {
+		t.Fatalf("queued request reached the replacement credential, calls = %d, error = %v", calls.Load(), err)
 	}
 }
 

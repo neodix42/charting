@@ -1,5 +1,11 @@
 # Implementation status — updated 2026-12-11
 
+## FreeCryptoAPI Downloader market-cap presets — 2026-12-11
+
+FreeCryptoAPI opens its full supported asset list by default. Market cap offers All, Top 20, Top 50 and Top 100 for a standalone FreeCryptoAPI download. Ranked presets display supported matches in provider order and scope selection and submission to those matches. Saved selections outside the preset are retained. An explicit lookup displays its credit cost, and a pending or failed ranking keeps the ranked download disabled. Recent rankings are cached with the current API key.
+
+Verification passed for 439 frontend unit tests, lint, the production frontend build, 30 browser cases, the FreeCryptoAPI and root binding race tests, and an isolated Wails/WebKit desktop smoke under Xvfb. The native check exercised the production bridge with an explicit test adapter and confirmed the initial full list, the Top 20 asset count and rank order, and restored selections on return to All. Evidence is under `.tools/verification/freecryptoapi-market-cap/`. Authenticated live rankings, live downloads and Windows desktop interaction were unrun.
+
 ## Screener Downloader restores large selections and recovers from read errors — 2026-12-11
 
 The Downloader could save a selection file that exceeded its 256 KiB read limit. A failed restore then prevented instrument discovery and disabled source switching. The same 4 MiB bound now applies to reads and writes of the existing version-1 file. If preferences still cannot be read, the Downloader offers a restore retry and allows session-only choices while preserving the original file. Catalog discovery has deadlines, and late results are discarded after a source switch.
