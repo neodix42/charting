@@ -21,7 +21,10 @@ import (
 	"time"
 )
 
-const freeCryptoAPISource = "freecryptoapi"
+const (
+	freeCryptoAPISource           = "freecryptoapi"
+	freeCryptoAPIDiscoveryTimeout = 2 * time.Minute // Three 30-second HTTP attempts plus pacing.
+)
 
 var freeCryptoAPIPeriods = []string{"m1", "m5", "m15", "h1", "h4", "d1", "w1"}
 
@@ -101,6 +104,43 @@ func (m *Manager) freeCryptoAPICatalog(ctx context.Context) (Catalog, error) {
 		return Catalog{}, errors.New("FreeCryptoAPI returned no supported crypto assets")
 	}
 	return Catalog{Version: "freecryptoapi", Timeframes: append([]string{}, freeCryptoAPIPeriods...), Groups: []Group{{Name: "Cryptocurrencies", Instruments: assets}}}, nil
+}
+
+// FreeCryptoAPIMarketRanks returns ranked aliases separately from the full
+// catalog so discovery and ordinary downloads don't spend ranking credits.
+func (m *Manager) FreeCryptoAPIMarketRanks(ctx context.Context, limit int) ([]string, error) {
+	if limit != 20 && limit != 50 && limit != 100 {
+		return nil, errors.New("choose FreeCryptoAPI Top 20, Top 50 or Top 100")
+	}
+	m.freecryptoapiMu.Lock()
+	adapter := m.freecryptoapiAdapter
+	m.freecryptoapiMu.Unlock()
+	if adapter == nil {
+		return nil, errors.New("Configure the FreeCryptoAPI API key in Settings before loading market-cap rankings")
+	}
+	ranker, ok := adapter.(interface {
+		MarketCapRankedSymbols(context.Context, int) ([]string, error)
+	})
+	if !ok {
+		return nil, errors.New("FreeCryptoAPI market-cap rankings are unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, freeCryptoAPIDiscoveryTimeout)
+	defer cancel()
+	symbols, err := ranker.MarketCapRankedSymbols(ctx, limit)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, fmt.Errorf("FreeCryptoAPI market-cap ranking timed out: %w", ctx.Err())
+	}
+	if err != nil {
+		return nil, err
+	}
+	aliases := make([]string, len(symbols))
+	for i, symbol := range symbols {
+		aliases[i] = freeCryptoAPIID(symbol)
+	}
+	return aliases, nil
 }
 
 func freeCryptoAPIAssetPath(directory, id string) string {

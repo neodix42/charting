@@ -98,6 +98,7 @@ export interface Backend extends TradeHistoryBackend,TradingBackend,ScreenerAnal
  GetDucascopy():Promise<DucascopyInfo>;ConfigureDucascopy(settings:DucascopySettings):Promise<DucascopyInfo>;TestDucascopyConnection():Promise<DucascopyInfo>;GetDucascopyLoginChallenge():Promise<{imageDataUrl:string}>;TestDucascopyConnectionWithPIN(pin:string):Promise<DucascopyInfo>;CancelDucascopyConnectionTest():Promise<DucascopyInfo>;
  GetPublicIP():Promise<PublicIPInfo>;
  GetFreeCryptoAPISettings():Promise<FreeCryptoAPISettingsInfo>;ConfigureFreeCryptoAPI(apiKey:string):Promise<FreeCryptoAPISettingsInfo>;TestFreeCryptoAPI():Promise<FreeCryptoAPISettingsInfo>;
+ GetFreeCryptoAPIMarketRanks(limit:number):Promise<string[]>;
  GetScreenerCatalog():Promise<ScreenerCatalog>;GetScreenerCatalogForSource(source:ScreenerDataSource):Promise<ScreenerCatalog>;GetScreener():Promise<ScreenerInfo>;ConfigureScreenerDirectory(directory:string):Promise<ScreenerInfo>;ChooseScreenerDirectory():Promise<string>;
  ConfigureScreenerConcurrency(concurrency:number):Promise<ScreenerInfo>;
  ConfigureScreenerOvernightDownloads(enabled:boolean):Promise<ScreenerInfo>;

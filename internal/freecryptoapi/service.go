@@ -21,6 +21,7 @@ type cachedHistory struct {
 type Service struct {
 	mu          sync.Mutex
 	catalogGate chan struct{}
+	rankingGate chan struct{}
 	historyGate chan struct{}
 	path, base  string
 	client      *http.Client
@@ -34,13 +35,14 @@ type Service struct {
 	revision    int64
 	catalog     []domain.Instrument
 	catalogAt   time.Time
+	ranking     cachedRanking
 	history     map[string]cachedHistory
 }
 
 func New(profile string) *Service {
 	return &Service{path: filepath.Join(profile, "freecryptoapi.json"), base: providerBase,
 		client: &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		now:    time.Now, pace: 250 * time.Millisecond, poll: time.Minute, gate: make(chan struct{}, 1), catalogGate: make(chan struct{}, 1), historyGate: make(chan struct{}, 1), history: map[string]cachedHistory{}}
+		now:    time.Now, pace: 250 * time.Millisecond, poll: time.Minute, gate: make(chan struct{}, 1), catalogGate: make(chan struct{}, 1), rankingGate: make(chan struct{}, 1), historyGate: make(chan struct{}, 1), history: map[string]cachedHistory{}}
 }
 
 func (s *Service) replaceKeyLocked(key string) {
@@ -49,6 +51,7 @@ func (s *Service) replaceKeyLocked(key string) {
 	}
 	s.key, s.generation = key, s.generation+1
 	s.catalog, s.catalogAt = nil, time.Time{}
+	s.ranking = cachedRanking{}
 	s.history = map[string]cachedHistory{}
 	s.blocked, s.nextRequest = time.Time{}, time.Time{}
 }

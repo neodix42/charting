@@ -14,6 +14,10 @@ import {calculatedLabel,isCalculatedSymbol,isSyntheticDownloadInstrument,isSynth
 const downloadPageSize=10;
 const viewReadTimeoutMs=15000;
 const catalogReadTimeoutMs=6*60*1000; // Allow the backend's full provider discovery deadline.
+const marketCapReadTimeoutMs=3*60*1000;
+const marketCapLimits=[20,50,100] as const;
+type MarketCapLimit=(typeof marketCapLimits)[number];
+type MarketCapRanking={limit:MarketCapLimit}&({status:'loading'}|{status:'ready';ids:string[]}|{status:'failed';error:string});
 type DownloadFilter='all'|'queued'|'running'|'completed'|'failed'|'cancelled';
 type ScreenerTab='analysis'|'downloader'|'enrichment'|'live-alerts';
 const downloadSources:ScreenerDataSource[]=['dukascopy','hyperliquid','freecryptoapi'];
@@ -62,9 +66,20 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
   setRenamedCondition(rename);
   try{await liveAlerts.current?.conditionRenamed(rename);}catch(error){throw Error(`Condition was renamed, but Live Alerts could not be updated: ${errorText(error)}`);}
  };
- const dataSource=view.dataSource??'dukascopy',isHyperliquid=dataSource==='hyperliquid',isAll=dataSource==='all',sourceName=isAll?'All data sources':sourceLabel(dataSource as ScreenerDataSource);
+ const dataSource=view.dataSource??'dukascopy',isHyperliquid=dataSource==='hyperliquid',isFreeCryptoAPI=dataSource==='freecryptoapi',isAll=dataSource==='all',sourceName=isAll?'All data sources':sourceLabel(dataSource as ScreenerDataSource);
  const collapsed=new Set(view.collapsedCategories),{timeframe,from,to}=view;
  const [freeConfigured,setFreeConfigured]=useState(false);
+ const [marketCapRanking,setMarketCapRanking]=useState<MarketCapRanking|null>(null);
+ const stopMarketCapRead=useRef<(()=>void)|null>(null);
+ const ranking=isFreeCryptoAPI?marketCapRanking:null;
+ const selectMarketCap=(limit:MarketCapLimit|null)=>{
+  stopMarketCapRead.current?.();
+  if(limit===null){stopMarketCapRead.current=null;setMarketCapRanking(null);return;}
+  setMarketCapRanking({limit,status:'loading'});
+  stopMarketCapRead.current=readDownloader(()=>api.GetFreeCryptoAPIMarketRanks(limit),marketCapReadTimeoutMs,'Loading the FreeCryptoAPI market-cap ranking timed out.',ids=>{
+   stopMarketCapRead.current=null;setMarketCapRanking({limit,status:'ready',ids});
+  },error=>{stopMarketCapRead.current=null;setMarketCapRanking({limit,status:'failed',error:errorText(error)});});
+ };
  const [catalogError,setCatalogError]=useState(''),[infoError,setInfoError]=useState(''),[actionError,setActionError]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0);
  const sectionNavigation=useRef(0),[sectionError,setSectionError]=useState('');
  const selectSection=async(next:ScreenerTab)=>{
@@ -115,7 +130,11 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
    if(dataSource===draft.current.dataSource){setFreeConfigured(value.configured);setCatalog(value.catalog);}
   },error=>{if(dataSource===draft.current.dataSource)setCatalogError(errorText(error));});
  },[api,visible,retry,viewAvailable,dataSource,isAll,sourceName]);
- useEffect(()=>{const configured=()=>setRetry(value=>value+1);window.addEventListener(FREECRYPTOAPI_CONFIGURED,configured);return()=>window.removeEventListener(FREECRYPTOAPI_CONFIGURED,configured);},[]);
+ useEffect(()=>{
+  const configured=()=>{selectMarketCap(null);setRetry(value=>value+1);};
+  window.addEventListener(FREECRYPTOAPI_CONFIGURED,configured);
+  return ()=>{window.removeEventListener(FREECRYPTOAPI_CONFIGURED,configured);stopMarketCapRead.current?.();};
+ },[]);
  useEffect(()=>{
   if(!visible)return;
   let active=true,timer:ReturnType<typeof setTimeout>|undefined;
@@ -127,7 +146,11 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
   };
   void read();return ()=>{active=false;if(timer)clearTimeout(timer);};
  },[api,visible,retry]);
- const instruments=catalog?.groups.flatMap(group=>group.instruments)??[],working=!!info?.active||(info?.jobs.some(job=>job.status==='queued'||job.status==='running')??false);
+ const rankOrder=new Map((ranking?.status==='ready'?ranking.ids:[]).map((id,index)=>[id,index]));
+ const instrumentGroups=ranking?catalog?.groups.map(group=>({...group,instruments:group.instruments
+  .filter(instrument=>rankOrder.has(instrument.id))
+  .sort((left,right)=>rankOrder.get(left.id)!-rankOrder.get(right.id)!)})):catalog?.groups;
+ const instruments=instrumentGroups?.flatMap(group=>group.instruments)??[],working=!!info?.active||(info?.jobs.some(job=>job.status==='queued'||job.status==='running')??false);
  const savedSelections={dukascopy:new Set(view.symbols),hyperliquid:new Set(view.hyperliquidSymbols??[]),freecryptoapi:new Set(view.freecryptoapiSymbols??[])};
  const selected=new Set(instruments.filter(instrument=>savedSelections[instrument.dataSource].has(instrument.id)).map(instrument=>instrument.selectionID));
  const selectedBySource=downloadSources.map(source=>({dataSource:source,symbols:instruments.filter(instrument=>instrument.dataSource===source&&selected.has(instrument.selectionID)).map(instrument=>instrument.id)}));
@@ -146,7 +169,13 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
   const patch:Partial<ScreenerView>={},selection=new Set(keys);
   if(dataSource==='dukascopy'||isAll)patch.symbols=instruments.filter(instrument=>instrument.dataSource==='dukascopy'&&selection.has(instrument.selectionID)).map(instrument=>instrument.id);
   if(isHyperliquid||isAll){patch.hyperliquidSymbols=instruments.filter(instrument=>instrument.dataSource==='hyperliquid'&&selection.has(instrument.selectionID)).map(instrument=>instrument.id);patch.hyperliquidSelectionInitialized=true;}
-  if(dataSource==='freecryptoapi'||isAll){patch.freecryptoapiSymbols=instruments.filter(instrument=>instrument.dataSource==='freecryptoapi'&&selection.has(instrument.selectionID)).map(instrument=>instrument.id);patch.freecryptoapiSelectionInitialized=true;}
+  if(isFreeCryptoAPI||isAll){
+   const freeInstruments=instruments.filter(instrument=>instrument.dataSource==='freecryptoapi');
+   const selectedFree=freeInstruments.filter(instrument=>selection.has(instrument.selectionID)).map(instrument=>instrument.id);
+   const scopedIDs=new Set(freeInstruments.map(instrument=>instrument.id));
+   const savedOutsideRanking=ranking?(draft.current.freecryptoapiSymbols??[]).filter(id=>!scopedIDs.has(id)):[];
+   patch.freecryptoapiSymbols=[...savedOutsideRanking,...selectedFree];patch.freecryptoapiSelectionInitialized=true;
+  }
   changeView(patch);
  };
  const changeSelection=(keys:string[],checked:boolean)=>{
@@ -184,6 +213,7 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
    {(catalogError||infoError||actionError||info?.error||info&&!info.runtimeAvailable&&requiresDukascopy)&&<div className="screener-error" role="alert">{actionError||catalogError||infoError||info?.error||(requiresDukascopy?info?.runtimeError:'')||'The Dukascopy downloader runtime is unavailable.'}{(catalogError||infoError||(!info?.runtimeAvailable&&requiresDukascopy))&&<button type="button" onClick={()=>setRetry(value=>value+1)}>Retry downloader</button>}</div>}
    <form className="screener-download-controls" aria-label="Download historical data" onSubmit={event=>{event.preventDefault();if(viewAvailable&&selected.size&&periodChoices.includes(timeframe)&&!invalidDates&&!working&&(!requiresDukascopy||info?.runtimeAvailable)&&!busy)void run(async()=>{await writer.current!.flush();const settings=await api.GetScreener();return api.StartScreenerDownload({...isAll?{dataSource:'all' as const,sourceSelections:selectedBySource.filter(selection=>selection.symbols.length),symbols:[]}:dataSource!=='dukascopy'?{dataSource:dataSource as ScreenerDataSource,symbols:selectedBySource.find(selection=>selection.dataSource===dataSource)?.symbols??[]}:{symbols:selectedBySource[0].symbols},...(hasSyntheticSelection?{syntheticSource:view.syntheticSource??'h1-close'}:{}),timeframe,from,to,concurrency:settings.concurrency});});}}>
     <label>Data source<select aria-label="Download data source" value={dataSource} disabled={!viewAvailable||working||busy} onChange={event=>selectSource(event.target.value as ScreenerDownloadDataSource)}><option value="dukascopy">Dukascopy</option><option value="hyperliquid">Hyperliquid</option><option value="freecryptoapi">FreeCryptoAPI</option><option value="all">All data sources</option></select></label>
+    {isFreeCryptoAPI&&<label>Market cap<select aria-label="FreeCryptoAPI market cap" aria-describedby="freecryptoapi-market-cap-cost" value={ranking?.limit??'all'} disabled={!viewAvailable||!catalog||working||busy} onChange={event=>selectMarketCap(event.target.value==='all'?null:Number(event.target.value) as MarketCapLimit)}><option value="all">All</option>{marketCapLimits.map(limit=><option key={limit} value={limit}>Top {limit}</option>)}</select></label>}
     <label>Timeframe<select aria-label="Download timeframe" value={timeframe} disabled={!viewAvailable||!catalog||working||busy} onChange={event=>changeView({timeframe:event.target.value})}>{!periodChoices.includes(timeframe)&&<option value={timeframe} disabled>{timeframe} (saved)</option>}{periodChoices.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
     {hasSyntheticSelection&&<label>Synthetic history source<select aria-label="Synthetic history source" value={view.syntheticSource??'h1-close'} disabled={!viewAvailable||working||busy} onChange={event=>changeView({syntheticSource:event.target.value as SyntheticSource})}><option value="h1-close">Fast — hourly observations</option><option value="ticks">Tick observations — slow</option></select></label>}
     <label>From (UTC)<input type="date" aria-label="Download from date" value={from} max={to||undefined} required disabled={!viewAvailable||working||busy} onChange={event=>changeView({from:event.target.value})}/></label>
@@ -197,6 +227,7 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
     {(dataSource==='dukascopy'||isAll)&&<small className="screener-download-note">Dukascopy requests share a queue: one request starts every 2 seconds across all workers. Waiting for a turn is normal; progress shows completed source files, requests ahead and estimated wait. More workers share this rate.</small>}
     {(isHyperliquid||isAll)&&<small className="screener-download-note">Hyperliquid retains the latest 5,000 candles per native interval: about 208 days at H1. If From precedes available history, the earliest available bar is used. Files start with hyperliquid; spot and perpetual markets stay separate.</small>}
     {(dataSource==='freecryptoapi'||isAll)&&<small className="screener-download-note">FreeCryptoAPI downloads crypto OHLC history and stores files with the freecryptoapi prefix. Daily candles follow Europe/Istanbul days. Intraday access requires the corresponding subscription: 1m/5m/15m history is limited to 15 days and 1h/4h to 1 year. {isAll&&!freeConfigured?'Configure an API key in Settings → FreeCryptoAPI to include this source.':''}</small>}
+    {isFreeCryptoAPI&&<small id="freecryptoapi-market-cap-cost" className="screener-download-note">Loading a market-cap ranking uses one FreeCryptoAPI credit per returned coin.</small>}
     {hasSyntheticSelection&&<small className="screener-download-note" aria-label="Synthetic instrument periods">Synthetic Instruments use D1 and W1. Fast mode builds approximate ratios from closed hourly BID observations; tick mode uses matching tick observations and is slower. Calculated ratios cannot be traded and have no volume. Existing histories and resumed jobs retain their original source.</small>}
     {timeframe==='w1'&&<small className="screener-download-note">Weekly bars start Monday at 00:00 UTC. Existing daily bars are reused; missing daily data is downloaded and kept alongside the weekly CSV.</small>}
     {catalog&&selected.size>0&&!periodChoices.length&&<small role="alert" className="screener-date-error">Selected instruments have no common supported timeframe.</small>}
@@ -205,16 +236,19 @@ export const Screener=forwardRef<ScreenerHandle,{api:Backend;visible:boolean}>(f
    {!!info?.sourceOrder?.length&&<p className="screener-download-note" role="status" aria-label="Download source sequence">Download order: {info.sourceOrder.map(sourceLabel).join(' → ')}{info.activeDataSource?` · Current source: ${sourceLabel(info.activeDataSource)}`:''}</p>}
    {info?.downloadsPaused&&<p role="status" className="screener-download-note">Downloads are paused for Live Alerts and will resume automatically after the checks finish.</p>}
    <div className="screener-columns">
-    <section className="screener-catalog" aria-label={`${sourceName} instruments`}><div className="screener-catalog-toolbar"><Selection label="Select all symbols" checked={instruments.length>0&&selected.size===instruments.length} partial={selected.size>0&&selected.size<instruments.length} disabled={!viewAvailable||!catalog||working||busy} onChange={checked=>changeSelection(instruments.map(instrument=>instrument.selectionID),checked)}/><Selection label="Select all downloaded assets" checked={onlyDownloaded} partial={!onlyDownloaded&&selectedDownloaded>0} disabled={!viewAvailable||!catalog||!info||!downloadedIDs.length||working||busy} onChange={checked=>checked?selectSymbols(downloadedIDs):changeSelection(downloadedIDs,false)}/><span className="muted" aria-label="Selected symbol count">{selected.size} / {instruments.length} selected</span><input type="search" aria-label={`Search ${sourceName} instruments`} placeholder="Search symbols or names…" value={query} onChange={event=>setQuery(event.target.value)}/></div>
+    <section className="screener-catalog" aria-label={`${sourceName} instruments`}><div className="screener-catalog-toolbar"><Selection label="Select all symbols" checked={instruments.length>0&&selected.size===instruments.length} partial={selected.size>0&&selected.size<instruments.length} disabled={!viewAvailable||!instruments.length||working||busy} onChange={checked=>changeSelection(instruments.map(instrument=>instrument.selectionID),checked)}/><Selection label="Select all downloaded assets" checked={onlyDownloaded} partial={!onlyDownloaded&&selectedDownloaded>0} disabled={!viewAvailable||!catalog||!info||!downloadedIDs.length||working||busy} onChange={checked=>checked?selectSymbols(downloadedIDs):changeSelection(downloadedIDs,false)}/><span className="muted" aria-label="Selected symbol count">{selected.size} / {instruments.length} selected</span><input type="search" aria-label={`Search ${sourceName} instruments`} placeholder="Search symbols or names…" value={query} onChange={event=>setQuery(event.target.value)}/></div>
      {!catalog&&!catalogError&&<p className="screener-loading" role="status">{viewAvailable?'Loading supported instruments…':'Restoring Screener choices…'}</p>}
-     {catalog?.groups.map(group=>{
+     {ranking?.status==='loading'&&<p className="screener-loading" role="status">Loading the FreeCryptoAPI Top {ranking.limit} market-cap ranking…</p>}
+     {ranking?.status==='failed'&&<div className="screener-error" role="alert">{ranking.error}<button type="button" disabled={working||busy} onClick={()=>selectMarketCap(ranking.limit)}>Retry market-cap ranking</button></div>}
+     {ranking?.status==='ready'&&catalog&&!instruments.length&&<p className="screener-loading" role="status">No supported FreeCryptoAPI assets matched the Top {ranking.limit} ranking.</p>}
+     {instrumentGroups?.map(group=>{
       const matches=group.instruments.filter(instrument=>!search||`${group.name} ${instrument.id} ${instrument.nativeId??''} ${instrument.market??''} ${instrument.name}`.toLowerCase().includes(search));
       if(!matches.length)return null;
       const count=group.instruments.filter(instrument=>selected.has(instrument.selectionID)).length;
-      return <details className="screener-instrument-group" key={group.name} open={group.dataSource==='hyperliquid'||!collapsed.has(group.collapseName)} onToggle={event=>{const closed=!event.currentTarget.open;const current=new Set(draft.current.collapsedCategories);if(group.dataSource==='dukascopy'&&viewAvailable&&current.has(group.collapseName)!==closed){if(closed)current.add(group.collapseName);else current.delete(group.collapseName);changeView({collapsedCategories:[...current]});}}}><summary><span>{group.name}</span><span className="muted">{count} / {group.instruments.length}</span></summary><div className="screener-group-selection"><Selection label={`Select all ${group.name}`} checked={count===group.instruments.length} partial={count>0&&count<group.instruments.length} disabled={!viewAvailable||working||busy} onChange={checked=>changeSelection(group.instruments.map(instrument=>instrument.selectionID),checked)}/></div><div className="screener-instruments">{matches.map(instrument=><label key={instrument.selectionID} className="screener-instrument"><input type="checkbox" aria-label={`${isAll?sourceLabel(instrument.dataSource)+' · ':''}${(instrument.nativeId??instrument.id).toUpperCase()} — ${instrument.name}`} checked={selected.has(instrument.selectionID)} disabled={!viewAvailable||working||busy} onChange={event=>changeSelection([instrument.selectionID],event.target.checked)}/><span><strong>{instrument.nativeId??instrument.id.toUpperCase()}</strong><small>{instrument.name}</small>{instrument.dataSource==='dukascopy'&&isSyntheticDownloadInstrument(instrument)&&<small>{instrument.synthetic||isCalculatedSymbol(instrument.id)?calculatedLabel:'Native Dukascopy series'} · D1 / W1{instrument.formula?` · ${instrument.formula}`:''}</small>}{instrument.earliestDate&&<small className="screener-earliest">History from {instrument.earliestDate}</small>}</span></label>)}</div></details>;
+      return <details className="screener-instrument-group" key={group.name} open={group.dataSource!=='dukascopy'||!collapsed.has(group.collapseName)} onToggle={event=>{const closed=!event.currentTarget.open;const current=new Set(draft.current.collapsedCategories);if(group.dataSource==='dukascopy'&&viewAvailable&&current.has(group.collapseName)!==closed){if(closed)current.add(group.collapseName);else current.delete(group.collapseName);changeView({collapsedCategories:[...current]});}}}><summary><span>{group.name}</span><span className="muted">{count} / {group.instruments.length}</span></summary><div className="screener-group-selection"><Selection label={`Select all ${group.name}`} checked={count===group.instruments.length} partial={count>0&&count<group.instruments.length} disabled={!viewAvailable||working||busy} onChange={checked=>changeSelection(group.instruments.map(instrument=>instrument.selectionID),checked)}/></div><div className="screener-instruments">{matches.map(instrument=><label key={instrument.selectionID} className="screener-instrument"><input type="checkbox" aria-label={`${isAll?sourceLabel(instrument.dataSource)+' · ':''}${(instrument.nativeId??instrument.id).toUpperCase()} — ${instrument.name}`} checked={selected.has(instrument.selectionID)} disabled={!viewAvailable||working||busy} onChange={event=>changeSelection([instrument.selectionID],event.target.checked)}/><span><strong>{instrument.nativeId??instrument.id.toUpperCase()}</strong><small>{instrument.name}</small>{instrument.dataSource==='dukascopy'&&isSyntheticDownloadInstrument(instrument)&&<small>{instrument.synthetic||isCalculatedSymbol(instrument.id)?calculatedLabel:'Native Dukascopy series'} · D1 / W1{instrument.formula?` · ${instrument.formula}`:''}</small>}{instrument.earliestDate&&<small className="screener-earliest">History from {instrument.earliestDate}</small>}</span></label>)}</div></details>;
      })}
-     {catalog&&!catalog.groups.some(group=>group.instruments.some(instrument=>!search||`${group.name} ${instrument.id} ${instrument.nativeId??''} ${instrument.market??''} ${instrument.name}`.toLowerCase().includes(search)))&&<p className="screener-loading">No instruments match your search.</p>}
-     {catalog&&<p className="screener-catalog-version muted">{isAll?'':isHyperliquid?'Hyperliquid public API':'dukascopy-node'} {catalog.version} · {instruments.length} supported instruments</p>}
+     {instrumentGroups&&(!ranking||instruments.length>0)&&!instrumentGroups.some(group=>group.instruments.some(instrument=>!search||`${group.name} ${instrument.id} ${instrument.nativeId??''} ${instrument.market??''} ${instrument.name}`.toLowerCase().includes(search)))&&<p className="screener-loading">No instruments match your search.</p>}
+     {catalog&&(!ranking||ranking.status==='ready')&&<p className="screener-catalog-version muted">{isFreeCryptoAPI?sourceName:`${isAll?'':isHyperliquid?'Hyperliquid public API':'dukascopy-node'} ${catalog.version}`} · {instruments.length} {ranking?'ranked':'supported'} instruments</p>}
     </section>
     <section className="screener-jobs" aria-label="Download progress"><div className="screener-jobs-heading"><h2>Downloads</h2><span className="muted" aria-label="Download summary">{downloads.filter(job=>job.status==='completed').length} completed · {downloads.filter(job=>job.status==='failed').length} failed · {downloads.length} total · <span>{info?.concurrency??5} {(info?.concurrency??5)===1?'worker thread':'worker threads'}</span></span></div>
      <div className="screener-jobs-filter"><label>Show downloads<select aria-label="Download status filter" value={downloadFilter} onChange={event=>{setDownloadFilter(event.target.value as DownloadFilter);setDownloadPage(0);}}><option value="all">All statuses</option><option value="queued">Queued</option><option value="running">Running</option><option value="completed">Completed</option><option value="failed">Failed</option><option value="cancelled">Cancelled</option></select></label><span>{filteredDownloads.length} {filteredDownloads.length===1?'download':'downloads'}</span></div>

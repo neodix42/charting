@@ -534,6 +534,10 @@ export function GetFreeCryptoAPISettings() {
   return window['go']['main']['App']['GetFreeCryptoAPISettings']();
 }
 
+export function GetFreeCryptoAPIMarketRanks(arg1) {
+  return window['go']['main']['App']['GetFreeCryptoAPIMarketRanks'](arg1);
+}
+
 export function ConfigureFreeCryptoAPI(arg1) {
   return window['go']['main']['App']['ConfigureFreeCryptoAPI'](arg1);
 }

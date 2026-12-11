@@ -24,6 +24,13 @@ func (a *App) GetScreenerCatalogForSource(source string) (screener.Catalog, erro
 	return a.screener.CatalogForSource(a.ctx, source)
 }
 
+func (a *App) GetFreeCryptoAPIMarketRanks(limit int) ([]string, error) {
+	if err := a.awaitService("screener"); err != nil {
+		return nil, err
+	}
+	return a.screener.FreeCryptoAPIMarketRanks(a.ctx, limit)
+}
+
 func (a *App) GetScreenerFilesForSource(offset, limit int, period, source string) (screener.FilePage, error) {
 	if err := a.awaitService("screener"); err != nil {
 		return screener.FilePage{}, err

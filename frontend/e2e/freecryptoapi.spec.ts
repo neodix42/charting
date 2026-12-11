@@ -87,3 +87,77 @@ test('FreeCryptoAPI downloads, combined selections, prefixed file enrichment and
  expect((await page.evaluate(()=>(window as any).__testSavedAnalysisConditions()))[0].request.dataSource).toBe('freecryptoapi');
  await reloadTestApp(page);await page.getByRole('tab',{name:'Screener',exact:true}).click();await expect(page.getByLabel('Analysis data source',{exact:true})).toHaveValue('freecryptoapi');
 });
+
+test('FreeCryptoAPI defaults to all assets and ranks, selects and downloads only the chosen market-cap scope',async({page})=>{
+ await openTestApp(page);await configure(page);
+ const expectedRanking=await page.evaluate(()=>{
+  const api=window.go!.main!.App!,getCatalog=api.GetScreenerCatalogForSource;
+  const instruments=Array.from({length:110},(_,index)=>{
+   const number=String(index+1).padStart(3,'0');
+   return {id:`freecryptoapi-asset${number}`,nativeId:`ASSET${number}`,market:'spot',name:`Asset ${number}`,earliestDate:''};
+  });
+  const ranked=instruments.map(instrument=>instrument.id).reverse(),limits:number[]=[];
+  api.GetScreenerCatalogForSource=async source=>source==='freecryptoapi'?{...await getCatalog(source),groups:[{name:'Cryptocurrencies',instruments}]}:getCatalog(source);
+  api.GetFreeCryptoAPIMarketRanks=async limit=>{limits.push(limit);return ranked.slice(0,limit);};
+  (window as any).__testRankLimits=()=>[...limits];
+  (window as any).__testSetScreener({downloadedSymbols:['freecryptoapi-asset001','freecryptoapi-asset108']});
+  return ranked;
+ });
+ await page.getByRole('tab',{name:'Screener',exact:true}).click();await page.getByRole('tab',{name:'Downloader',exact:true}).click();
+ const dukaCrypto=page.getByRole('region',{name:'Dukascopy instruments',exact:true}).locator('details').filter({has:page.getByText('Cryptocurrencies',{exact:true})});
+ await dukaCrypto.locator('summary').click();await expect(dukaCrypto).not.toHaveAttribute('open','');
+ const source=page.getByLabel('Download data source',{exact:true}),marketCap=page.getByLabel('FreeCryptoAPI market cap',{exact:true});
+ const count=page.getByLabel('Selected symbol count',{exact:true}),selectAll=page.getByRole('checkbox',{name:'Select all symbols',exact:true});
+ await expect(marketCap).toHaveCount(0);
+ await source.selectOption('freecryptoapi');
+ await expect(marketCap).toHaveValue('all');await expect(marketCap).toHaveAccessibleDescription('Loading a market-cap ranking uses one FreeCryptoAPI credit per returned coin.');
+ await expect(count).toHaveText('110 / 110 selected');
+ await expect(page.getByRole('checkbox',{name:'ASSET001 — Asset 001',exact:true})).toBeVisible();
+ expect(await page.evaluate(()=>(window as any).__testRankLimits())).toEqual([]);
+ await marketCap.selectOption('20');await expect(count).toHaveText('20 / 20 selected');
+ const free=page.getByRole('region',{name:'FreeCryptoAPI instruments',exact:true});
+ await expect(free.locator('.screener-instrument').first()).toContainText('ASSET110');
+ await expect(free.getByRole('checkbox',{name:'ASSET001 — Asset 001',exact:true})).toHaveCount(0);
+ await free.getByRole('checkbox',{name:'Select all downloaded assets',exact:true}).check();
+ await expect(count).toHaveText('1 / 20 selected');
+ await marketCap.selectOption('all');await expect(count).toHaveText('91 / 110 selected');
+ await expect(free.getByRole('checkbox',{name:'ASSET001 — Asset 001',exact:true})).toBeChecked();
+ await marketCap.selectOption('50');await expect(count).toHaveText('31 / 50 selected');
+ await marketCap.selectOption('100');await expect(count).toHaveText('81 / 100 selected');
+ await marketCap.selectOption('20');await expect(count).toHaveText('1 / 20 selected');
+ await selectAll.check();await page.getByRole('button',{name:'Download 20 symbols',exact:true}).click();
+ expect(await page.evaluate(()=>(window as any).__testScreenerRequest())).toMatchObject({dataSource:'freecryptoapi',symbols:expectedRanking.slice(0,20)});
+ expect(await page.evaluate(()=>(window as any).__testRankLimits())).toEqual([20,50,100,20]);
+ await page.getByRole('button',{name:'Cancel downloads',exact:true}).click();
+ await source.selectOption('all');await expect(marketCap).toHaveCount(0);
+ await expect(page.getByLabel('Selected data sources',{exact:true})).toContainText('FreeCryptoAPI: 110 selected');
+});
+
+test('FreeCryptoAPI market-cap failure and empty results cannot submit all saved assets',async({page})=>{
+ await openTestApp(page);await configure(page);
+ await page.evaluate(()=>{
+  const api=window.go!.main!.App!;let failTop50=true;
+  api.GetFreeCryptoAPIMarketRanks=async limit=>{
+   if(limit===100)return new Promise(resolve=>{(window as any).__testReleaseTop100=()=>resolve(['freecryptoapi-eth']);});
+   if(limit===20)return ['freecryptoapi-unavailable'];
+   if(failTop50){failTop50=false;throw Error('The explicit FreeCryptoAPI test plan does not include market-cap rankings.');}
+   return ['freecryptoapi-btc'];
+  };
+ });
+ await page.getByRole('tab',{name:'Screener',exact:true}).click();await page.getByRole('tab',{name:'Downloader',exact:true}).click();
+ await page.getByLabel('Download data source',{exact:true}).selectOption('freecryptoapi');
+ const marketCap=page.getByLabel('FreeCryptoAPI market cap',{exact:true}),count=page.getByLabel('Selected symbol count',{exact:true});
+ const downloadButton=page.getByRole('form',{name:'Download historical data',exact:true}).locator('button[type="submit"]');
+ await expect(count).toHaveText('2 / 2 selected');
+ await marketCap.selectOption('100');await expect(page.getByRole('status').filter({hasText:'Loading the FreeCryptoAPI Top 100 market-cap ranking'})).toBeVisible();
+ await expect(downloadButton).toBeDisabled();
+ await marketCap.selectOption('50');await expect(page.getByRole('alert')).toContainText('does not include market-cap rankings');
+ await page.evaluate(()=>(window as any).__testReleaseTop100());
+ await expect(count).toHaveText('0 / 0 selected');await expect(downloadButton).toBeDisabled();
+ await page.getByRole('button',{name:'Retry market-cap ranking',exact:true}).click();await expect(count).toHaveText('1 / 1 selected');
+ await expect(page.getByRole('checkbox',{name:'BTC — Bitcoin · BTC / USD',exact:true})).toBeChecked();
+ await marketCap.selectOption('20');await expect(page.getByText('No supported FreeCryptoAPI assets matched the Top 20 ranking.',{exact:true})).toBeVisible();
+ await expect(downloadButton).toBeDisabled();
+ await marketCap.selectOption('all');await expect(count).toHaveText('2 / 2 selected');await expect(downloadButton).toBeEnabled();
+ expect(await page.evaluate(()=>(window as any).__testScreenerRequest())).toBeNull();
+});

@@ -281,5 +281,7 @@ export function AnalyzeComparisonRotation(arg1:string,arg2:Array<string>,arg3:ro
 export function GetComparisonRotationProgress(arg1:string):Promise<comparison.RotationProgress>;
 
 export function GetFreeCryptoAPISettings():Promise<freecryptoapi.SettingsInfo>;
+
+export function GetFreeCryptoAPIMarketRanks(arg1:number):Promise<Array<string>>;
 export function ConfigureFreeCryptoAPI(arg1:string):Promise<freecryptoapi.SettingsInfo>;
 export function TestFreeCryptoAPI():Promise<freecryptoapi.SettingsInfo>;

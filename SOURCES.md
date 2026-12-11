@@ -162,6 +162,8 @@ Perpetual onboard/launch timestamps are retained as optional UTC daily availabil
 
 Reviewed SDK 1.0.0 SHA-256: `7107ed87dae8fb7fa0cd45625666d7171b5387b5ece8540e2ce2c8f3519c5fa4`. OpenAPI SHA-256: `ad1d778559ff7ab53bbfda58f635a9aee711d5c5b039efcc90f166ff6b06cdf8`. The native Go adapter follows the HTTP contract; no external runtime SDK is required. Bearer authentication stays in Go. Daily OHLC closes use Europe/Istanbul server dates; intraday OHLC is latest-window-only and yearly-entitled. Neither OHLC schema supplies volume. The OpenAPI leaves getCryptoList response structure unspecified; unrecognized catalog shapes must fail visibly. Its naive intraday timestamp timezone is also unspecified separately, so server-time interpretation is recorded as an inference rather than a verified UTC assertion.
 
+The SDK identifies `GET /getTop?top=N` as ranking by market cap. The OpenAPI leaves its successful response shape unspecified. FreeCryptoAPI documents a charge of one credit per returned coin. The Downloader requests this endpoint only when a user selects or retries a ranked preset, then matches the provider's ranked base symbols to supported download assets. [Official SDK](https://freecryptoapi.com/sdk) · [Request credit consumption](https://www.freecryptoapi.com/documentation/)
+
 ## Source use
 
 Bracketed identifiers in this bundle point here. These are concise paraphrases and original

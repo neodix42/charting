@@ -14,6 +14,8 @@ import (
 
 var baseSymbol = regexp.MustCompile(`^[A-Z0-9][A-Z0-9._-]{0,79}$`)
 
+func normalizeBaseSymbol(symbol string) string { return strings.ToUpper(strings.TrimSpace(symbol)) }
+
 func validSymbol(symbol string) bool { return baseSymbol.MatchString(symbol) }
 
 func cloneInstruments(items []domain.Instrument) []domain.Instrument {
@@ -82,7 +84,7 @@ func parseCatalog(data []byte) ([]domain.Instrument, error) {
 	}
 	found := map[string]string{}
 	add := func(symbol, name string) {
-		symbol = strings.ToUpper(strings.TrimSpace(symbol))
+		symbol = normalizeBaseSymbol(symbol)
 		if !validSymbol(symbol) {
 			return
 		}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +63,45 @@ func (f freeCryptoRetainedAdapter) History(_ context.Context, _ domain.FeedKey, 
 }
 func (freeCryptoRetainedAdapter) Stream(context.Context, domain.FeedKey, func([]domain.Candle, domain.Health)) error {
 	return errors.New("offline retained-history test never subscribes")
+}
+
+type freeCryptoRankedAdapter struct {
+	freeCryptoRetainedAdapter
+	requested []int
+}
+
+func (*freeCryptoRankedAdapter) Instruments(context.Context) ([]domain.Instrument, error) {
+	return []domain.Instrument{
+		{NativeID: "BTC", Market: "spot", BaseAsset: "BTC", QuoteAsset: "USD", Availability: "available"},
+		{NativeID: "BTC-OTHER", Market: "spot", BaseAsset: "BTC-OTHER", QuoteAsset: "USD", Availability: "available"},
+	}, nil
+}
+
+func (a *freeCryptoRankedAdapter) MarketCapRankedSymbols(_ context.Context, limit int) ([]string, error) {
+	a.requested = append(a.requested, limit)
+	return []string{"BTC-OTHER", "BTC"}, nil
+}
+
+func TestFreeCryptoAPIMarketRanksUseCatalogAliasesInProviderOrder(t *testing.T) {
+	adapter := &freeCryptoRankedAdapter{}
+	manager := screener.NewWithProviders(t.TempDir(), nil, adapter)
+	t.Cleanup(manager.Close)
+	a := &App{screener: manager}
+	catalog, err := a.GetScreenerCatalogForSource("freecryptoapi")
+	if err != nil || len(catalog.Groups) != 1 || len(catalog.Groups[0].Instruments) != 2 || len(adapter.requested) != 0 {
+		t.Fatal("loading the full catalog must not fetch ranks", catalog, err, adapter.requested)
+	}
+	ids := map[string]string{}
+	for _, item := range catalog.Groups[0].Instruments {
+		ids[item.NativeID] = item.ID
+	}
+	if _, err := a.GetFreeCryptoAPIMarketRanks(21); err == nil || len(adapter.requested) != 0 {
+		t.Fatal("invalid preset was sent to the provider", err, adapter.requested)
+	}
+	got, err := a.GetFreeCryptoAPIMarketRanks(50)
+	if err != nil || !slices.Equal(got, []string{ids["BTC-OTHER"], ids["BTC"]}) || !slices.Equal(adapter.requested, []int{50}) {
+		t.Fatal("ranking did not preserve provider IDs and order", got, err, adapter.requested)
+	}
 }
 
 func TestChartCacheReadsFreeCryptoAPIRetainedHistoryWithInclusiveAndLatestBounds(t *testing.T) {

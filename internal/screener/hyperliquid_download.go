@@ -75,8 +75,7 @@ func (m *Manager) CatalogForSource(ctx context.Context, source string) (Catalog,
 		// Match chart discovery's budget for a paced request to every DEX.
 		timeout = 5 * time.Minute
 	case freeCryptoAPISource:
-		// Allow up to three 30-second HTTP attempts plus time in the queue.
-		timeout = 2 * time.Minute
+		timeout = freeCryptoAPIDiscoveryTimeout
 	default:
 		return Catalog{}, errors.New("unsupported Screener data source")
 	}
