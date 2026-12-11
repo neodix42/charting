@@ -3,6 +3,7 @@ package screener
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -158,6 +159,86 @@ func TestViewSelectionDatesAndCategoryExpansionRestoreExactly(t *testing.T) {
 	}
 }
 
+func TestViewMaximumSelectionsSurviveRestart(t *testing.T) {
+	m := testManager(t)
+	view := defaultView()
+	view.DataSource = "hyperliquid"
+	view.Timeframe = "w1"
+	view.FreeCryptoAPISelectionInitialized = true
+	view.HyperliquidSelectionInitialized = true
+	for i := range viewProviderSelectionLimit {
+		alias := fmt.Sprintf("%064x", i)
+		view.FreeCryptoAPISymbols = append(view.FreeCryptoAPISymbols, "freecryptoapi-spot"+alias)
+		view.HyperliquidSymbols = append(view.HyperliquidSymbols, "hyperliquid-perpetual"+alias)
+	}
+	for _, group := range loadCatalog().Groups {
+		view.CollapsedCategories = append(view.CollapsedCategories, group.Name)
+		for _, instrument := range group.Instruments {
+			view.Symbols = append(view.Symbols, instrument.ID)
+		}
+	}
+	if _, err := m.SaveView(view); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Stat(filepath.Join(m.profile, "screener-view.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.Size() <= 256*1024 || file.Size() > viewStateBytes {
+		t.Fatalf("unexpected encoded view size: %d", file.Size())
+	}
+	reopened := reopenTestManager(t, m.profile)
+	got, err := reopened.View()
+	if err != nil || !reflect.DeepEqual(got, view) {
+		t.Fatalf("large selection did not survive restart: %v", err)
+	}
+	if err := reopened.Info().Error; err != "" {
+		t.Fatal(err)
+	}
+}
+
+func TestViewRetryReadsRepairedStateAndPreservesUnreadState(t *testing.T) {
+	for name, original := range map[string][]byte{
+		"corrupt":   []byte(`{"version":1,"view":`),
+		"future":    []byte(`{"version":2,"view":{}}`),
+		"oversized": bytes.Repeat([]byte{' '}, viewStateBytes+1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			profile := t.TempDir()
+			path := filepath.Join(profile, "screener-view.json")
+			if err := os.WriteFile(path, original, 0600); err != nil {
+				t.Fatal(err)
+			}
+			m := reopenTestManager(t, profile)
+			if _, err := m.SaveView(defaultView()); err == nil {
+				t.Fatal("overwrote unread preferences")
+			}
+			if _, err := m.View(); err == nil {
+				t.Fatal("restored invalid preferences")
+			}
+			if err := m.Info().Error; err != "" {
+				t.Fatalf("view restore error leaked into download status: %s", err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(data, original) {
+				t.Fatalf("unread preferences changed: %v", err)
+			}
+			view := defaultView()
+			view.Symbols = []string{"btcusd"}
+			if err := writeState(path, savedView{1, view}); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := m.View(); err != nil || !reflect.DeepEqual(got, view) {
+				t.Fatalf("retry failed to restore repaired preferences: %+v, %v", got, err)
+			}
+			view.Symbols = []string{"ethusd"}
+			if _, err := m.SaveView(view); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestLegacyViewConcurrencyMigratesWithoutLosingSelections(t *testing.T) {
 	profile := t.TempDir()
 	view := defaultView()
@@ -186,8 +267,14 @@ func TestCorruptOrFutureSavedStateIsPreservedWithoutStartingDownloads(t *testing
 				t.Fatal(err)
 			}
 			m := reopenTestManager(t, profile)
-			if m.Info().Error == "" || m.Info().Active {
-				t.Fatal(m.Info())
+			info := m.Info()
+			if info.Active || name == "screener-downloads.json" && info.Error == "" {
+				t.Fatal(info)
+			}
+			if name == "screener-view.json" {
+				if _, err := m.View(); err == nil {
+					t.Fatal("expected a view restore error")
+				}
 			}
 			m.Close()
 			got, err := os.ReadFile(path)

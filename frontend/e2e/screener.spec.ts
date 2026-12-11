@@ -200,6 +200,72 @@ test('runtime, catalog and start errors remain visible without creating fake dow
  await page.evaluate(()=>{(window as any).__testSetScreener({runtimeAvailable:true,runtimeError:''});window.go!.main!.App!.StartScreenerDownload=async()=>{throw Error('Explicit process launch failure');};});await expect(page.getByRole('button',{name:'Download 4 symbols',exact:true})).toBeEnabled();await page.getByRole('button',{name:'Download 4 symbols',exact:true}).click();await expect(page.getByRole('alert')).toContainText('Explicit process launch failure');await expect(page.locator('.screener-job')).toHaveCount(0);
 });
 
+test('an unreadable saved selection allows session downloads and can restore without overwriting the saved choices',async({page})=>{
+ await openTestApp(page);
+ const savedView=await page.evaluate(async()=>{
+  const api=window.go!.main!.App!,read=api.GetScreenerView;
+  const view=await api.SaveScreenerView({...await read(),symbols:['eurusd'],from:'2021-03-01',timeframe:'m15'});
+  api.GetScreenerView=async()=>{throw Error('Restore Screener selection: saved Screener state exceeds its size limit');};
+  (window as any).__restoreScreenerViewRead=()=>{api.GetScreenerView=read;};
+  return view;
+ });
+ await downloader(page);
+ const source=page.getByLabel('Download data source',{exact:true});
+ await expect(page.getByRole('alert')).toContainText('saved Screener state exceeds its size limit');
+ const retry=page.getByRole('button',{name:'Retry restoring Screener choices',exact:true});
+ await retry.click();
+ await expect(source).toBeEnabled();
+ await source.selectOption('hyperliquid');
+ await expect(page.getByLabel('Selected symbol count',{exact:true})).toHaveText('3 / 3 selected');
+ await page.getByRole('checkbox',{name:'Select all symbols',exact:true}).uncheck();
+ await page.getByRole('checkbox',{name:'BTC — BTC · perpetual',exact:true}).check();
+ await page.getByLabel('Download from date',{exact:true}).fill('2024-01-01');
+ await page.getByLabel('Download to date',{exact:true}).fill('2024-02-01');
+ await page.getByRole('button',{name:'Download 1 symbol',exact:true}).click();
+ await expect(page.getByLabel('Download summary',{exact:true})).toContainText('1 total');
+ expect(await page.evaluate(()=>(window as any).__testScreenerRequest())).toMatchObject({dataSource:'hyperliquid',timeframe:'d1',from:'2024-01-01',to:'2024-02-01'});
+ await page.getByRole('button',{name:'Cancel downloads',exact:true}).click();
+ expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('cryptodesk-explicit-test-screener-view')!))).toEqual(savedView);
+ await page.evaluate(()=>(window as any).__restoreScreenerViewRead());
+ await retry.click();
+ await expect(page.getByRole('alert')).toHaveCount(0);
+ await expect(source).toHaveValue('dukascopy');
+ await expect(page.getByRole('checkbox',{name:'EURUSD — Euro vs US Dollar',exact:true})).toBeChecked();
+ await expect(page.getByLabel('Download timeframe',{exact:true})).toHaveValue('m15');
+ await expect(page.getByLabel('Download from date',{exact:true})).toHaveValue('2021-03-01');
+ await page.getByLabel('Download timeframe',{exact:true}).selectOption('h1');
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(sessionStorage.getItem('cryptodesk-explicit-test-screener-view')!).timeframe)).toBe('h1');
+});
+
+test('stalled Screener reads time out and late completions cannot replace the selected catalog',async({page})=>{
+ await page.clock.install();await openTestApp(page);
+ await page.evaluate(()=>{
+  const api=window.go!.main!.App!,read=api.GetScreenerView,discover=api.GetScreenerCatalogForSource;
+  api.GetScreenerView=()=>new Promise(resolve=>{
+   (window as any).__releaseScreenerView=async()=>resolve({...await read(),dataSource:'all'});
+  });
+  api.GetScreenerCatalogForSource=source=>new Promise(resolve=>{
+   (window as any).__releaseScreenerCatalog=async()=>{api.GetScreenerCatalogForSource=discover;resolve(await discover(source));};
+  });
+ });
+ await mainTab(page).click();await page.getByRole('tab',{name:'Downloader',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>typeof (window as any).__releaseScreenerView)).toBe('function');
+ await page.clock.fastForward(15000);
+ await expect(page.getByRole('alert')).toContainText('Loading saved Screener choices timed out.');
+ const source=page.getByLabel('Download data source',{exact:true});
+ await source.selectOption('hyperliquid');
+ await expect.poll(()=>page.evaluate(()=>typeof (window as any).__releaseScreenerCatalog)).toBe('function');
+ await expect(source).toBeEnabled();
+ await page.clock.fastForward(360000);
+ await expect(page.getByRole('alert').filter({hasText:'Loading Hyperliquid instruments timed out.'})).toBeVisible();
+ await expect(page.getByText('Loading supported instruments…',{exact:true})).toHaveCount(0);
+ await page.evaluate(async()=>{await (window as any).__releaseScreenerView();await (window as any).__releaseScreenerCatalog();});
+ await expect(source).toHaveValue('hyperliquid');
+ await expect(page.getByLabel('Selected symbol count',{exact:true})).toHaveText('0 / 0 selected');
+ await page.getByRole('button',{name:'Retry downloader',exact:true}).click();
+ await expect(page.getByLabel('Selected symbol count',{exact:true})).toHaveText('3 / 3 selected');
+});
+
 test('polling stops while chart tabs are visible and cannot replace a newer start result',async({page})=>{
  await page.clock.install();await openTestApp(page);await downloader(page);await page.getByRole('checkbox',{name:'Select all Cryptocurrencies',exact:true}).check();
  await page.evaluate(()=>{const api=window.go!.main!.App!,original=api.GetScreener;(window as any).__originalScreenerGet=original;api.GetScreener=async()=>{api.GetScreener=original;const before=await original();return new Promise(resolve=>(window as any).__releaseOldScreenerRead=()=>resolve(before));};});await page.clock.fastForward(800);await expect.poll(()=>page.evaluate(()=>typeof(window as any).__releaseOldScreenerRead)).toBe('function');

@@ -15,6 +15,13 @@ import (
 	"time"
 )
 
+const (
+	viewProviderSelectionLimit = 20_000
+	// The two provider lists can each contain 20,000 ASCII aliases of up to
+	// 85 bytes. Leave room for JSON separators and the full embedded catalog.
+	viewStateBytes = 4 * 1024 * 1024
+)
+
 // ViewState is machine-local UI state, deliberately separate from chart exports.
 type ViewState struct {
 	SyntheticSource                   string   `json:"syntheticSource,omitempty"`
@@ -58,7 +65,7 @@ func validateView(v ViewState) error {
 	if v.DataSource == "all" && v.Timeframe != "h1" && v.Timeframe != "d1" && v.Timeframe != "w1" {
 		return errors.New("All data sources supports H1, D1 or W1")
 	}
-	if len(v.FreeCryptoAPISymbols) > 20000 {
+	if len(v.FreeCryptoAPISymbols) > viewProviderSelectionLimit {
 		return errors.New("too many saved FreeCryptoAPI selections")
 	}
 	seenFree := map[string]bool{}
@@ -68,7 +75,7 @@ func validateView(v ViewState) error {
 		}
 		seenFree[id] = true
 	}
-	if len(v.HyperliquidSymbols) > 20000 {
+	if len(v.HyperliquidSymbols) > viewProviderSelectionLimit {
 		return errors.New("too many saved Hyperliquid selections")
 	}
 	seenHL := map[string]bool{}
@@ -207,7 +214,7 @@ func writeStateBytes(path string, data []byte) error {
 func (m *Manager) loadView() error {
 	m.view = defaultView()
 	var saved savedView
-	err := readState(filepath.Join(m.profile, "screener-view.json"), 256*1024, &saved)
+	err := readState(filepath.Join(m.profile, "screener-view.json"), viewStateBytes, &saved)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -224,9 +231,20 @@ func (m *Manager) loadView() error {
 	m.view.Concurrency = m.concurrency
 	return nil
 }
+
+func (m *Manager) restoreView() {
+	m.viewError = ""
+	if err := m.loadView(); err != nil {
+		m.viewError = "Restore Screener selection: " + err.Error()
+	}
+}
+
 func (m *Manager) View() (ViewState, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.viewError != "" {
+		m.restoreView()
+	}
 	if m.viewError != "" {
 		return ViewState{}, errors.New(m.viewError)
 	}
@@ -243,11 +261,22 @@ func (m *Manager) SaveView(view ViewState) (ViewState, error) {
 	if m.closed {
 		return ViewState{}, errors.New("screener is closed")
 	}
+	if m.viewError != "" {
+		return ViewState{}, errors.New(m.viewError)
+	}
 	view.Concurrency = m.concurrency
-	if err := writeState(filepath.Join(m.profile, "screener-view.json"), savedView{1, view}); err != nil {
+	data, err := json.Marshal(savedView{1, view})
+	if err != nil {
+		return ViewState{}, fmt.Errorf("encode Screener selection: %w", err)
+	}
+	data = append(data, '\n')
+	if len(data) > viewStateBytes {
+		return ViewState{}, errors.New("Screener selection exceeds its saved size limit")
+	}
+	if err := writeStateBytes(filepath.Join(m.profile, "screener-view.json"), data); err != nil {
 		return ViewState{}, fmt.Errorf("save Screener selection: %w", err)
 	}
-	m.view, m.viewError = copyView(view), ""
+	m.view = copyView(view)
 	return copyView(m.view), nil
 }
 

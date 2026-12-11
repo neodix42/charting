@@ -75,9 +75,6 @@ func (m *Manager) freeCryptoAPICatalog(ctx context.Context) (Catalog, error) {
 	if adapter == nil {
 		return Catalog{}, errors.New("Configure the FreeCryptoAPI API key in Settings before discovering assets")
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	items, err := adapter.Instruments(ctx)
 	if err != nil {
 		return Catalog{}, err

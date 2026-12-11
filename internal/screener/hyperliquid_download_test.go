@@ -101,6 +101,85 @@ func waitHyperliquidDownload(t *testing.T, m *Manager) Info {
 	}
 	return info
 }
+
+type heldHyperliquidCatalogAdapter struct {
+	hyperliquidDownloadAdapter
+	discoveryStarted chan time.Time
+}
+
+func (a *heldHyperliquidCatalogAdapter) Instruments(ctx context.Context) ([]domain.Instrument, error) {
+	deadline, _ := ctx.Deadline()
+	a.discoveryStarted <- deadline
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestHyperliquidCatalogCancellationWhileDiscoveryIsBusy(t *testing.T) {
+	m := hyperliquidDownloadManager(t)
+	adapter := &heldHyperliquidCatalogAdapter{discoveryStarted: make(chan time.Time, 2)}
+	m.hyperliquidAdapter = adapter
+	firstCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	first := make(chan error, 1)
+	go func() {
+		_, err := m.CatalogForSource(firstCtx, "hyperliquid")
+		first <- err
+	}()
+	select {
+	case deadline := <-adapter.discoveryStarted:
+		if remaining := time.Until(deadline); remaining < 4*time.Minute || remaining > 5*time.Minute {
+			t.Fatalf("discovery deadline remaining = %s", remaining)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("initial catalog discovery did not start")
+	}
+
+	// A queued catalog call can time out while the first caller still owns discovery.
+	queuedCtx, stopQueued := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer stopQueued()
+	queued := make(chan error, 1)
+	go func() {
+		_, err := m.CatalogForSource(queuedCtx, "hyperliquid")
+		queued <- err
+	}()
+	select {
+	case err := <-queued:
+		if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "instrument discovery timed out") {
+			t.Fatalf("queued discovery error = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("queued catalog discovery ignored its deadline")
+	}
+
+	// Existing downloads can obtain the shared adapter before discovery finishes.
+	available := make(chan exchange.Adapter, 1)
+	go func() {
+		shared, _ := m.getHyperliquidAdapter()
+		available <- shared
+	}()
+	select {
+	case shared := <-available:
+		if shared != adapter {
+			t.Fatalf("history adapter = %v", shared)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("catalog discovery blocked the shared history adapter")
+	}
+	cancel()
+	select {
+	case err := <-first:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("active discovery error = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("active catalog discovery ignored cancellation")
+	}
+	m.hyperliquidAdapter = &hyperliquidDownloadAdapter{}
+	if catalog, err := m.CatalogForSource(context.Background(), "hyperliquid"); err != nil || len(catalog.Groups) != 2 {
+		t.Fatalf("retry after cancellation = %+v, %v", catalog, err)
+	}
+}
+
 func TestHyperliquidDownloaderCatalogIdentitySourceAndWeekly(t *testing.T) {
 	m := hyperliquidDownloadManager(t)
 	catalog, err := m.CatalogForSource(context.Background(), "hyperliquid")

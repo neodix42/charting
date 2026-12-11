@@ -1,4 +1,10 @@
-# Implementation status — updated 2026-12-10
+# Implementation status — updated 2026-12-11
+
+## Screener Downloader restores large selections and recovers from read errors — 2026-12-11
+
+The Downloader could save a selection file that exceeded its 256 KiB read limit. A failed restore then prevented instrument discovery and disabled source switching. The same 4 MiB bound now applies to reads and writes of the existing version-1 file. If preferences still cannot be read, the Downloader offers a restore retry and allows session-only choices while preserving the original file. Catalog discovery has deadlines, and late results are discarded after a source switch.
+
+The full Screener and root binding Go race suites, Screener Go vet, frontend lint, 439 frontend unit tests, the production frontend build and 38 targeted browser cases passed. Native Linux Wails/WebKit under Xvfb passed both isolated checks. A copy of the 576,337-byte preference file restored the saved Hyperliquid weekly view and all 8,073 selections across the three providers. The source selector worked while a catalog was loading, switching back to Dukascopy loaded 1,502 instruments, and saving the source preserved all three selections. With malformed JSON, source switching still worked and the original bytes were preserved. The root Linux executable and archive were rebuilt with the existing pins and verified against their checksums. Evidence is under `.tools/verification/screener-downloader-restore/`. The profiles used only preference files and isolated storage. Live downloads and Windows desktop interaction were unrun.
 
 ## Comparison legend hover and shared workspace crosshair — 2026-12-10
 

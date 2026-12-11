@@ -65,34 +65,60 @@ func validateHyperliquidRequest(r Request, now time.Time) error {
 	return nil
 }
 
-// Catalog discovery uses the same paced production adapter as charts, including
-// native spot IDs and builder DEX prefixes. No list is hardcoded.
 func (m *Manager) CatalogForSource(ctx context.Context, source string) (Catalog, error) {
-	switch normalizeDataSource(source) {
-	case freeCryptoAPISource:
-		return m.freeCryptoAPICatalog(ctx)
+	source = normalizeDataSource(source)
+	var timeout time.Duration
+	switch source {
 	case "dukascopy":
 		return loadCatalog(), nil
 	case "hyperliquid":
+		// Match chart discovery's budget for a paced request to every DEX.
+		timeout = 5 * time.Minute
+	case freeCryptoAPISource:
+		// Allow up to three 30-second HTTP attempts plus time in the queue.
+		timeout = 2 * time.Minute
 	default:
 		return Catalog{}, errors.New("unsupported Screener data source")
 	}
-	m.hyperliquidMu.Lock()
-	defer m.hyperliquidMu.Unlock()
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var catalog Catalog
+	var err error
+	if source == "hyperliquid" {
+		catalog, err = m.discoverHyperliquidCatalog(ctx)
+	} else {
+		catalog, err = m.freeCryptoAPICatalog(ctx)
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return Catalog{}, fmt.Errorf("instrument discovery timed out: %w", ctx.Err())
+	}
+	return catalog, err
+}
+
+// Catalog discovery uses the same paced production adapter as charts, including
+// native spot IDs and builder DEX prefixes. History workers can still use that
+// adapter while discovery is waiting for its network requests.
+func (m *Manager) discoverHyperliquidCatalog(ctx context.Context) (Catalog, error) {
+	select {
+	case m.hyperliquidCatalogGate <- struct{}{}:
+		defer func() { <-m.hyperliquidCatalogGate }()
+	case <-ctx.Done():
+		return Catalog{}, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return Catalog{}, err
 	}
 	if len(m.hyperliquidCatalog.Groups) > 0 && time.Since(m.hyperliquidCatalogAt) < 30*time.Minute {
 		return cloneHyperliquidCatalog(m.hyperliquidCatalog), nil
 	}
-	if m.hyperliquidAdapter == nil {
-		a, err := exchange.New("hyperliquid")
-		if err != nil {
-			return Catalog{}, err
-		}
-		m.hyperliquidAdapter = a
+	adapter, err := m.getHyperliquidAdapter()
+	if err != nil {
+		return Catalog{}, err
 	}
-	items, err := m.hyperliquidAdapter.Instruments(ctx)
+	items, err := adapter.Instruments(ctx)
 	if err != nil {
 		return Catalog{}, err
 	}
@@ -136,6 +162,20 @@ func (m *Manager) CatalogForSource(ctx context.Context, source string) (Catalog,
 	m.hyperliquidCatalog, m.hyperliquidCatalogAt = catalog, time.Now()
 	return cloneHyperliquidCatalog(catalog), nil
 }
+
+func (m *Manager) getHyperliquidAdapter() (exchange.Adapter, error) {
+	m.hyperliquidAdapterMu.Lock()
+	defer m.hyperliquidAdapterMu.Unlock()
+	if m.hyperliquidAdapter == nil {
+		adapter, err := exchange.New("hyperliquid")
+		if err != nil {
+			return nil, err
+		}
+		m.hyperliquidAdapter = adapter
+	}
+	return m.hyperliquidAdapter, nil
+}
+
 func cloneHyperliquidCatalog(c Catalog) Catalog {
 	data, _ := json.Marshal(c)
 	var out Catalog
@@ -254,13 +294,7 @@ func (m *Manager) downloadHyperliquid(ctx context.Context, index int, job Job, d
 	var incoming []domain.Candle
 	coverage := []dataRange{}
 	if job.Timeframe == "h1" || job.Timeframe == "d1" {
-		m.hyperliquidMu.Lock()
-		a := m.hyperliquidAdapter
-		if a == nil {
-			a, err = exchange.New("hyperliquid")
-			m.hyperliquidAdapter = a
-		}
-		m.hyperliquidMu.Unlock()
+		a, err := m.getHyperliquidAdapter()
 		if err != nil {
 			return "", "", err
 		}

@@ -91,8 +91,9 @@ type Manager struct {
 	mu                                sync.Mutex
 	freecryptoapiMu                   sync.Mutex
 	freecryptoapiAdapter              exchange.Adapter
-	hyperliquidMu                     sync.Mutex
+	hyperliquidAdapterMu              sync.Mutex
 	hyperliquidAdapter                exchange.Adapter
+	hyperliquidCatalogGate            chan struct{}
 	hyperliquidCatalog                Catalog
 	hyperliquidCatalogAt              time.Time
 	wg                                sync.WaitGroup
@@ -154,13 +155,11 @@ func newManagerWithProviders(profile string, discover func() (workerRuntime, err
 	if err == nil {
 		profile = absolute
 	}
-	m := &Manager{overnightEnabled: true, profile: profile, directory: filepath.Join(profile, "screener"), jobs: []Job{}, concurrency: DefaultConcurrency, savedConditionsChanged: make(chan struct{}, 1), dukascopyHistory: provider, freecryptoapiAdapter: free}
+	m := &Manager{overnightEnabled: true, profile: profile, directory: filepath.Join(profile, "screener"), jobs: []Job{}, concurrency: DefaultConcurrency, savedConditionsChanged: make(chan struct{}, 1), dukascopyHistory: provider, freecryptoapiAdapter: free, hyperliquidCatalogGate: make(chan struct{}, 1)}
 	if err := m.loadPreferences(); err != nil {
 		m.settingsError = "Load screener settings (original state preserved): " + err.Error()
 	}
-	if err := m.loadView(); err != nil {
-		m.viewError = "Restore Screener selection: " + err.Error()
-	}
+	m.restoreView()
 	if err := recoverHistoryPublications(m.directory); err != nil {
 		m.lastError = "Recover Screener history: " + err.Error()
 	}
@@ -214,7 +213,7 @@ func (m *Manager) infoLocked() Info {
 	if err != nil {
 		fileError = err.Error()
 	}
-	return Info{Overnight: m.overnightInfoLocked(), Directory: m.directory, RuntimeAvailable: m.runtimeError == "", RuntimeError: m.runtimeError, Error: strings.TrimSpace(strings.Join([]string{m.lastError, m.stateError, m.viewError, m.settingsError, fileError}, " ")), Jobs: jobs, DownloadedSymbols: symbols, Concurrency: m.concurrency, MaxConcurrency: MaxConcurrency, Active: m.active || m.downloadsPaused, DownloadsPaused: m.downloadsPaused, SourceOrder: append([]string(nil), m.sourceOrder...), ActiveDataSource: m.activeDataSource}
+	return Info{Overnight: m.overnightInfoLocked(), Directory: m.directory, RuntimeAvailable: m.runtimeError == "", RuntimeError: m.runtimeError, Error: strings.TrimSpace(strings.Join([]string{m.lastError, m.stateError, m.settingsError, fileError}, " ")), Jobs: jobs, DownloadedSymbols: symbols, Concurrency: m.concurrency, MaxConcurrency: MaxConcurrency, Active: m.active || m.downloadsPaused, DownloadsPaused: m.downloadsPaused, SourceOrder: append([]string(nil), m.sourceOrder...), ActiveDataSource: m.activeDataSource}
 }
 func (m *Manager) Info() Info { m.mu.Lock(); defer m.mu.Unlock(); return m.infoLocked() }
 
