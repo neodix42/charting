@@ -51,6 +51,7 @@ type StrategyClose struct {
 	Close float64 `json:"close"`
 }
 type Series struct {
+	StrategyCloses []StrategyClose `json:"strategyCloses,omitempty"`
 	Asset       Asset   `json:"asset"`
 	Points      []Point `json:"points"`
 	Error       string  `json:"error"`
