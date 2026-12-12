@@ -220,7 +220,7 @@ func TestPercentageShiftLatestDoesNotReadGapOrHideIndependentFailures(t *testing
 			latest := m.opts.Now().UTC().Truncate(24*time.Hour).Unix() - day
 			f.history = func(_ context.Context, _ domain.FeedKey, from, to int64, _ int) ([]domain.Candle, error) {
 				recent := from == latest-90*day
-				if recent && to != latest+day || !recent && to != percentageShiftTimes(2022)[11]+day {
+				if recent && to != latest+day || !recent && to != time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC).Unix() {
 					t.Errorf("unexpected history window %d–%d", from, to)
 				}
 				if recent && failed == "latest" || !recent && failed == "historical" {
@@ -240,6 +240,12 @@ func TestPercentageShiftLatestDoesNotReadGapOrHideIndependentFailures(t *testing
 				t.Fatalf("expected two bounded independent reads, rows = %d, calls = %d, error = %v", len(rows), len(f.historyCalls), err)
 			}
 			row := rows[0]
+			if failed != "historical" {
+				yearEnd := time.Date(2022, 12, 31, 0, 0, 0, 0, time.UTC).Unix()
+				if !slices.ContainsFunc(row.StrategyCloses, func(close StrategyClose) bool { return close.Time == yearEnd && close.Close == 100 }) {
+					t.Fatal("missing authoritative year-end execution/valuation close")
+				}
+			}
 			if (row.Error != "") != (failed == "historical") || (row.Points[11].Pct == nil) != (failed == "historical") {
 				t.Fatalf("monthly data status = %q, %+v", row.Error, row.Points[11])
 			}
