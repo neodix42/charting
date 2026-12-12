@@ -1,0 +1,21 @@
+.comparison-strategies{display:flex;flex-direction:column;gap:12px;min-width:0}
+.comparison-strategies .strategy-heading h2,.comparison-strategies .strategy-result h3,.comparison-strategies .strategy-rules h3{margin:0 0 6px}
+.comparison-strategies .strategy-controls{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
+.comparison-strategies .strategy-controls label{display:flex;flex-direction:column;gap:4px}
+.comparison-strategies .strategy-controls .strategy-check{flex-direction:row;align-items:center}
+.comparison-strategies .strategy-controls input[type=number]{width:130px}
+.comparison-strategies .strategy-rules,.comparison-strategies .strategy-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:10px}
+.comparison-strategies .strategy-rules article,.comparison-strategies .strategy-metrics>div,.comparison-strategies .strategy-result{padding:12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 20%,transparent);border-radius:6px;min-width:0}
+.comparison-strategies .strategy-rules p{margin:0;line-height:1.45}
+.comparison-strategies .strategy-metrics small,.comparison-strategies .strategy-metrics strong{display:block}
+.comparison-strategies .strategy-metrics strong{font-size:1.15em;margin-top:4px;font-variant-numeric:tabular-nums}
+.comparison-strategies .strategy-scroll{overflow:auto;max-width:100%}
+.comparison-strategies table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+.comparison-strategies td,.comparison-strategies th{padding:8px;text-align:left;border-bottom:1px solid color-mix(in srgb,currentColor 15%,transparent)}
+.comparison-strategies .strategy-bars{display:grid;gap:8px;margin:16px 0}
+.comparison-strategies .strategy-bars>div{display:grid;grid-template-columns:50px 1fr minmax(100px,max-content);align-items:center;gap:8px}
+.comparison-strategies .strategy-bar-track{height:16px;background:color-mix(in srgb,currentColor 8%,transparent);border-radius:4px;overflow:hidden}
+.comparison-strategies .strategy-bar-track>div{height:100%;background:#16a34a;border-radius:4px}
+.comparison-strategies .strategy-bar-track>div.loss{background:#dc2626}
+.comparison-strategies details{margin-top:12px}
+.comparison-strategies summary{cursor:pointer}
