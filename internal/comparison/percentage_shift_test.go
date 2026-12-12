@@ -242,7 +242,9 @@ func TestPercentageShiftLatestDoesNotReadGapOrHideIndependentFailures(t *testing
 			row := rows[0]
 			if failed != "historical" {
 				yearEnd := time.Date(2022, 12, 31, 0, 0, 0, 0, time.UTC).Unix()
-				if !slices.ContainsFunc(row.StrategyCloses, func(close StrategyClose) bool { return close.Time == yearEnd && close.Close == 100 }) {
+				first := percentageShiftTimes(2022)[0] - 90*day
+				wantClose := 100 + float64((yearEnd-first)/day)*10
+				if !slices.ContainsFunc(row.StrategyCloses, func(close StrategyClose) bool { return close.Time == yearEnd && close.Close == wantClose }) {
 					t.Fatal("missing authoritative year-end execution/valuation close")
 				}
 			}
