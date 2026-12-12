@@ -10,12 +10,13 @@ import {comparisonThirdRiseTimes} from '../workspace/comparisonSignals';
 import {rotationSourceID} from '../workspace/rotation';
 import {ComparisonDailyMemory,comparisonClosedDay,comparisonMemoryKey} from '../workspace/comparisonCache';
 import {ComparisonPercentageDailyShift} from './ComparisonPercentageDailyShift';
+import {ComparisonStrategies} from './ComparisonStrategies';
 import './Comparison.css';
 
 export interface ComparisonHandle {flush():Promise<void>}
 export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visible:boolean;suspended?:boolean}>(function Comparison({api,visible,suspended=false},ref){
  const [view,setView]=useState<ComparisonView>(defaultComparisonView),[weeksInput,setWeeksInput]=useState('4'),[ready,setReady]=useState(false),[loading,setLoading]=useState(false),[catalog,setCatalog]=useState<ComparisonCatalog|null>(null),[result,setResult]=useState<ComparisonResult|null>(null);
- const [section,setSection]=useState<'daily'|'shift'>('daily');
+ const [section,setSection]=useState<'daily'|'shift'|'strategies'>('daily');
  const dailyVisible=visible&&section==='daily';
  const [layout,setLayout]=useState<'overview'|'single'>('overview'),[overview,setOverview]=useState<ComparisonOverview|null>(null),[endTime,setEndTime]=useState(0),[utcRefresh,setUtcRefresh]=useState(0);
  const [viewError,setViewError]=useState(''),[catalogError,setCatalogError]=useState(''),[loadError,setLoadError]=useState(''),[saveError,setSaveError]=useState(''),[reload,setReload]=useState(0),[catalogReload,setCatalogReload]=useState(0),[refresh,setRefresh]=useState(0);
@@ -113,7 +114,7 @@ export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visib
  const selected=new Set(view.assets),selectedFeeds=new Set(view.assets.map(id=>sourceFor(id)).filter((asset):asset is ComparisonAsset=>!!asset).map(comparisonFeedIdentity).filter(id=>id!==undefined)),choices=markets.filter(asset=>!selected.has(comparisonIdentity(asset))&&!selectedFeeds.has(comparisonFeedIdentity(asset)??'')&&(pickerSource==='all'||asset.exchange===pickerSource)).map(asset=>({id:comparisonIdentity(asset),label:comparisonLabel(asset),ariaLabel:comparisonOptionName(asset),market:asset.market as Market,details:`${asset.name} · ${comparisonSource(asset)} · ${asset.nativeId}`,search:`${asset.symbol} ${asset.symbol==='TON'?'GRAM Toncoin':''} ${asset.name} ${asset.nativeId} ${asset.exchange}`}));
  const seriesErrors=result?.series.filter(series=>series.error)??[],hasData=result?.series.some(series=>!series.error&&series.points.some(point=>point.pct!==null));
  return <section hidden={!visible} inert={!!snapshotPeriod||!!rotation} className="comparison" data-layout={layout} role="tabpanel" id="comparison-panel" aria-labelledby="comparison-tab">
-  <header className="comparison-heading"><div><span className="analysis-eyebrow">ASSET PERFORMANCE</span><h1>Comparison</h1><p>{section==='shift'?'Compare monthly rolling momentum and closing prices.':layout==='overview'?'Compare asset performance over 2, 4, 8 and 12 weeks.':'Compare how assets have moved from the same starting close.'}</p></div><div className="comparison-subtabs" role="tablist" aria-label="Comparison sections"><button type="button" id="comparison-daily-tab" role="tab" aria-selected={section==='daily'} aria-controls="comparison-daily-panel" onClick={()=>setSection('daily')}>Daily change</button><button type="button" id="comparison-percentage-shift-tab" role="tab" aria-selected={section==='shift'} aria-controls="comparison-percentage-shift-panel" onClick={()=>setSection('shift')}>Ranked montly change</button></div></header>
+  <header className="comparison-heading"><div><span className="analysis-eyebrow">ASSET PERFORMANCE</span><h1>Comparison</h1><p>{section==='strategies'?'Backtest and analyze market-regime momentum strategies.':section==='shift'?'Compare monthly rolling momentum and closing prices.':layout==='overview'?'Compare asset performance over 2, 4, 8 and 12 weeks.':'Compare how assets have moved from the same starting close.'}</p></div><div className="comparison-subtabs" role="tablist" aria-label="Comparison sections"><button type="button" id="comparison-daily-tab" role="tab" aria-selected={section==='daily'} aria-controls="comparison-daily-panel" onClick={()=>setSection('daily')}>Daily change</button><button type="button" id="comparison-percentage-shift-tab" role="tab" aria-selected={section==='shift'} aria-controls="comparison-percentage-shift-panel" onClick={()=>setSection('shift')}>Ranked montly change</button><button type="button" id="comparison-strategies-tab" role="tab" aria-selected={section==='strategies'} aria-controls="comparison-strategies-panel" onClick={()=>setSection('strategies')}>Strategies</button></div></header>
   <div id="comparison-daily-panel" hidden={section!=='daily'} role="tabpanel" aria-labelledby="comparison-daily-tab">
    {viewError&&<p className="screener-error" role="alert">{viewError} <button type="button" onClick={()=>setReload(value=>value+1)}>Retry saved choices</button></p>}
    {saveError&&<p className="screener-error" role="alert">Could not save Comparison choices: {saveError} <button type="button" onClick={()=>void writer.current!.flush().catch(()=>{})}>Retry saving</button></p>}
@@ -155,6 +156,7 @@ export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visib
    {layout==='single'&&ready&&!loading&&result&&!hasData&&!loadError&&<div className="comparison-empty"><h2>No comparable daily data</h2><p>Each asset needs a real closing price on {comparisonDate(result.baselineTime)} to share the same starting point.</p></div>}
   </div>
   {visible&&!suspended&&section==='shift'&&<ComparisonPercentageDailyShift api={api}/>}
+  {visible&&!suspended&&section==='strategies'&&<ComparisonStrategies api={api}/>}
   {visible&&!suspended&&snapshotPeriod&&<ComparisonSnapshotPeriod api={api} selection={snapshotPeriod} origin={snapshotPeriodOrigin.current} onClose={()=>setSnapshotPeriod(null)}/>}
   {visible&&!suspended&&rotation&&<ComparisonRotation api={api} selection={rotation} origin={rotationOrigin.current} onClose={()=>setRotation(null)}/>}
  </section>;
