@@ -46,10 +46,12 @@ type Point struct {
 	Pct   *float64 `json:"pct"`
 }
 type Series struct {
-	Asset  Asset   `json:"asset"`
-	Points []Point `json:"points"`
-	Error  string  `json:"error"`
-	Rank   int     `json:"rank,omitempty"`
+	Asset       Asset   `json:"asset"`
+	Points      []Point `json:"points"`
+	Error       string  `json:"error"`
+	Rank        int     `json:"rank,omitempty"`
+	Latest      *Point  `json:"latest,omitempty"`
+	LatestError string  `json:"latestError,omitempty"`
 }
 type Result struct {
 	RequestID      string   `json:"requestId"`

@@ -132,8 +132,16 @@ export function comparisonBridge():ComparisonBackend {
   async SaveComparisonView(value){calls.save++;validate(value);const next=copyComparisonView(value);if(saveGate)await saveGate;if(errors.save)throw Error(errors.save);view=next;writes.push(copyComparisonView(next));sessionStorage.setItem(key,JSON.stringify(view));return copyComparisonView(view);},
   async GetComparisonCatalog(){calls.catalog++;if(errors.catalog)throw Error(errors.catalog);return structuredClone(catalog);},
   async GetComparisonPercentageDailyShift(_requestId,year,lookback,limit){
-   const ranked=[{rank:16,symbol:'NEAR'},{rank:40,symbol:'APT'},{rank:85,symbol:'ZEN'}];
-   return ranked.filter(row=>row.rank<=limit).map(({rank,symbol})=>({rank,asset:markets.find(value=>value.symbol===symbol)!,error:'',points:Array.from({length:12},(_,index)=>({time:Date.UTC(year,index,1)/1000-2*86400,close:index===0?2.961:null,pct:index===0?(lookback===90?53.80220236858508:lookback):null}))}));
+   const ranked=[
+    {rank:16,symbol:'NEAR',jan:lookback===90?53.80220236858508:lookback,latest:12.34,lastClose:3.125},
+    {rank:40,symbol:'APT',jan:-8.5,latest:24,lastClose:5.01},
+    {rank:85,symbol:'ZEN',jan:null,latest:null,lastClose:7.5},
+   ];
+   const time=Math.floor(Date.now()/86400000)*86400-86400;
+   return ranked.filter(row=>row.rank<=limit).map(({rank,symbol,jan,latest,lastClose})=>({
+    rank,asset:markets.find(value=>value.symbol===symbol)!,error:'',latest:{time,close:lastClose,pct:latest},
+    points:Array.from({length:12},(_,index)=>({time:Date.UTC(year,index,1)/1000-2*86400,close:index===0?2.961:null,pct:index===0?jan:null})),
+   }));
   },
   GetComparisonDailyChanges:getDaily,
   GetComparisonDailyChangesAt:getDaily,

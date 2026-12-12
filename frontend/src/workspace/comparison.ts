@@ -6,7 +6,7 @@ export interface ComparisonView {weeks:number;assets:string[]}
 export interface ComparisonAsset {id?:string;symbol:string;displaySymbol?:string;name:string;exchange:string;market:string;nativeId:string;quoteAsset:string;feedKey?:FeedKey}
 export interface ComparisonCatalog {assets:ComparisonAsset[];markets?:ComparisonAsset[];autoError?:string;warnings:string[]}
 export interface ComparisonPoint {time:number;close:number|null;pct:number|null}
-export interface ComparisonSeries {asset:ComparisonAsset;points:ComparisonPoint[];error:string;rank?:number}
+export interface ComparisonSeries {asset:ComparisonAsset;points:ComparisonPoint[];error:string;rank?:number;latest?:ComparisonPoint;latestError?:string}
 export interface ComparisonResult {requestId:string;weeks:number;baselineTime:number;lastClosedTime:number;asOf:number;series:ComparisonSeries[];warnings:string[]}
 export interface ComparisonOverview {requestId:string;panels:ComparisonResult[]}
 export interface ComparisonSnapshotPeriodResult {directory:string;requestedDays:number;exportedDays:number;fileCount:number;commonStartTime:number;firstEndTime:number;lastEndTime:number}

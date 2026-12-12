@@ -4465,6 +4465,8 @@ export namespace comparison {
 	    points: Point[];
 	    error: string;
 	    rank?: number;
+	    latest?: Point;
+	    latestError?: string;
 
 	    static createFrom(source: any = {}) {
 	        return new Series(source);
@@ -4476,6 +4478,8 @@ export namespace comparison {
 	        this.points = this.convertValues(source["points"], Point);
 	        this.error = source["error"];
 	        this.rank = source["rank"];
+	        this.latest = this.convertValues(source["latest"], Point);
+	        this.latestError = source["latestError"];
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

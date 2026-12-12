@@ -12,12 +12,18 @@
 .percentage-shift-table .percentage-shift-asset{position:sticky;left:0;z-index:1;min-width:160px;max-width:240px;text-align:left;background:var(--panel)}
 .percentage-shift-table thead th{position:sticky;top:0;z-index:2;background:var(--panel)}
 .percentage-shift-table thead .percentage-shift-asset{z-index:3}
+.percentage-shift-table .percentage-shift-latest{white-space:nowrap}
+.percentage-shift-table .percentage-shift-sort{padding:2px 4px;min-height:0;border:0;background:transparent;color:inherit;font:inherit;white-space:nowrap}
+.percentage-shift-sort span{color:var(--muted)}
+.percentage-shift-table th[aria-sort] .percentage-shift-sort span{color:var(--accent)}
 .percentage-shift-table td strong,.percentage-shift-table small{display:block;white-space:nowrap}
 .percentage-shift-table small{margin-top:4px;color:var(--muted);font-size:.75rem;font-weight:400}
 .percentage-shift-table th small{white-space:normal;overflow-wrap:anywhere}
-.percentage-shift-positive{color:var(--up);background:color-mix(in srgb,var(--up) 12%,var(--panel))}
-.percentage-shift-negative{color:var(--danger);background:color-mix(in srgb,var(--danger) 12%,var(--panel))}
-.percentage-shift-neutral,.percentage-shift-missing{background:var(--panel)}
+.percentage-shift-table tbody tr{--shift-cell-background:var(--panel)}
+.percentage-shift-table tbody tr>*{background:var(--shift-cell-background)}
+.percentage-shift-positive{color:var(--up);--shift-cell-background:color-mix(in srgb,var(--up) 12%,var(--panel))}
+.percentage-shift-negative{color:var(--danger);--shift-cell-background:color-mix(in srgb,var(--danger) 12%,var(--panel))}
+.percentage-shift-table tbody tr:hover>*{background:color-mix(in srgb,var(--accent) 19%,var(--shift-cell-background))}
 .percentage-shift-table td[data-leader=true]{box-shadow:inset 0 0 0 2px var(--up)}
 .percentage-shift-unavailable{color:var(--danger)!important}
 .percentage-shift-table tfoot th,.percentage-shift-table tfoot td{background:var(--panel)}

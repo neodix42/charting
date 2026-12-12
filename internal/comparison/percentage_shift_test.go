@@ -179,3 +179,73 @@ func TestPercentageShiftRejectsCollidingTickersAndKeepsVerifiedNativeQuotes(t *t
 		}
 	}
 }
+
+func TestPercentageShiftLatestUsesCompletedDayAndFixedLookback(t *testing.T) {
+	f := source()
+	f.items["coinbase"] = []domain.Instrument{item("BTC", "spot", "BTC-USD", "USD")}
+	m := fixture(t, f)
+	today := m.opts.Now().UTC().Truncate(24 * time.Hour).Unix()
+	latest := today - day
+	priceAt := func(at int64) float64 { return 1000 + float64((at-latest)/day) }
+	f.history = func(_ context.Context, _ domain.FeedKey, from, to int64, _ int) ([]domain.Candle, error) {
+		if to != today {
+			t.Errorf("shared request end = %d, want exclusive UTC midnight %d", to, today)
+		}
+		bars := candles(from, to+day, 0)
+		for i := range bars {
+			v := priceAt(bars[i].Time)
+			bars[i].Open, bars[i].High, bars[i].Low, bars[i].Close, bars[i].Volume = v, v, v, v, 1
+		}
+		return bars, nil
+	}
+	for _, lookback := range []int{30, 7} {
+		rows, err := m.PercentageDailyShift(context.Background(), fmt.Sprintf("latest-lookback-%d", lookback), 2026, lookback, 30)
+		if err != nil || len(rows) != 1 || len(f.historyCalls) != 1 {
+			t.Fatalf("expected one cached shared history read, rows = %d, calls = %d, error = %v", len(rows), len(f.historyCalls), err)
+		}
+		point := rows[0].Latest
+		want := (priceAt(latest)/priceAt(latest-90*day) - 1) * 100
+		if point == nil || point.Time != latest || point.Close == nil || *point.Close != priceAt(latest) || point.Pct == nil || math.Abs(*point.Pct-want) > 1e-10 {
+			t.Fatalf("latest at month lookback %d = %+v, want close %g and percent %g", lookback, point, priceAt(latest), want)
+		}
+	}
+}
+
+func TestPercentageShiftLatestDoesNotReadGapOrHideIndependentFailures(t *testing.T) {
+	for _, failed := range []string{"historical", "latest", "latest gap"} {
+		t.Run(failed, func(t *testing.T) {
+			f := source()
+			f.items["coinbase"] = []domain.Instrument{item("BTC", "spot", "BTC-USD", "USD")}
+			m := fixture(t, f)
+			latest := m.opts.Now().UTC().Truncate(24*time.Hour).Unix() - day
+			f.history = func(_ context.Context, _ domain.FeedKey, from, to int64, _ int) ([]domain.Candle, error) {
+				recent := from == latest-90*day
+				if recent && to != latest+day || !recent && to != percentageShiftTimes(2022)[11]+day {
+					t.Errorf("unexpected history window %d–%d", from, to)
+				}
+				if recent && failed == "latest" || !recent && failed == "historical" {
+					return nil, errors.New(failed + " data unavailable")
+				}
+				bars := candles(from, to, 100)
+				for i := range bars {
+					bars[i].Volume = 1
+				}
+				if recent && failed == "latest gap" {
+					bars[5].VolumeUnavailable = true
+				}
+				return bars, nil
+			}
+			rows, err := m.PercentageDailyShift(context.Background(), "latest-with-older-year", 2022, 90, 30)
+			if err != nil || len(rows) != 1 || len(f.historyCalls) != 2 {
+				t.Fatalf("expected two bounded independent reads, rows = %d, calls = %d, error = %v", len(rows), len(f.historyCalls), err)
+			}
+			row := rows[0]
+			if (row.Error != "") != (failed == "historical") || (row.Points[11].Pct == nil) != (failed == "historical") {
+				t.Fatalf("monthly data status = %q, %+v", row.Error, row.Points[11])
+			}
+			if (row.LatestError != "") != (failed == "latest") || row.Latest == nil || row.Latest.Time != latest || (row.Latest.Close == nil) != (failed == "latest") || (row.Latest.Pct != nil) != (failed == "historical") {
+				t.Fatalf("latest data status = %q, %+v", row.LatestError, row.Latest)
+			}
+		})
+	}
+}

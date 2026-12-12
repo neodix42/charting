@@ -105,7 +105,7 @@ func percentageShiftTimes(year int) []int64 {
 	return times
 }
 
-func percentageShiftPoints(times []int64, lookback int, now int64, bars []domain.Candle) []Point {
+func percentageShiftPrices(bars []domain.Candle) map[int64]float64 {
 	prices := map[int64]float64{}
 	seen := map[int64]bool{}
 	for _, bar := range bars {
@@ -119,6 +119,31 @@ func percentageShiftPoints(times []int64, lookback int, now int64, bars []domain
 		}
 		prices[bar.Time] = bar.Close
 	}
+	return prices
+}
+
+func percentageShiftPoint(end int64, lookback int, prices map[int64]float64) Point {
+	point := Point{Time: end}
+	closePrice, ok := prices[end]
+	if !ok {
+		return point
+	}
+	point.Close = &closePrice
+	start := end - int64(lookback)*day
+	for at := start; at < end; at += day {
+		if _, ok := prices[at]; !ok {
+			return point
+		}
+	}
+	pct := (closePrice/prices[start] - 1) * 100
+	if !math.IsNaN(pct) && !math.IsInf(pct, 0) {
+		point.Pct = &pct
+	}
+	return point
+}
+
+func percentageShiftPoints(times []int64, lookback int, now int64, bars []domain.Candle) []Point {
+	prices := percentageShiftPrices(bars)
 	points := make([]Point, len(times))
 	today := now - now%day
 	for i, end := range times {
@@ -126,25 +151,7 @@ func percentageShiftPoints(times []int64, lookback int, now int64, bars []domain
 		if end+2*day > today {
 			continue
 		}
-		closePrice, ok := prices[end]
-		if !ok {
-			continue
-		}
-		points[i].Close = &closePrice
-		start := end - int64(lookback)*day
-		complete := true
-		for at := start; at <= end; at += day {
-			if _, ok := prices[at]; !ok {
-				complete = false
-				break
-			}
-		}
-		if complete {
-			pct := (closePrice/prices[start] - 1) * 100
-			if !math.IsNaN(pct) && !math.IsInf(pct, 0) {
-				points[i].Pct = &pct
-			}
-		}
+		points[i] = percentageShiftPoint(end, lookback, prices)
 	}
 	return points
 }
@@ -174,10 +181,19 @@ func (m *Manager) PercentageDailyShift(parent context.Context, id string, year, 
 	times := percentageShiftTimes(year)
 	first, last := times[0]-int64(lookback)*day, times[0]
 	today := now.Unix() - now.Unix()%day
+	const latestLookback = 90
+	latest := today - day
+	latestFirst := latest - latestLookback*day
 	for _, at := range times {
 		if at+2*day <= today {
 			last = at
 		}
+	}
+	// Share overlapping windows without filling the unused years between an
+	// older report and the latest market data.
+	shared := latestFirst <= last+day
+	if shared {
+		first, last = min(first, latestFirst), latest
 	}
 	rows := make([]Series, 0, limit)
 	for i, symbol := range percentageShiftSymbols[:limit] {
@@ -198,12 +214,22 @@ func (m *Manager) PercentageDailyShift(parent context.Context, id string, year, 
 				return
 			}
 			defer func() { <-slots }()
-			bars, e := m.dailyHistory(ctx, fmt.Sprintf("%s/shift%d", id, row.Rank), row.Asset, first, last, true)
-			if e != nil {
-				row.Error = e.Error()
-				return
+			historyID := fmt.Sprintf("%s/shift%d", id, row.Rank)
+			monthlyBars, monthlyErr := m.dailyHistory(ctx, historyID, row.Asset, first, last, true)
+			if monthlyErr != nil {
+				row.Error = monthlyErr.Error()
+			} else {
+				row.Points = percentageShiftPoints(times, lookback, now.Unix(), monthlyBars)
 			}
-			row.Points = percentageShiftPoints(times, lookback, now.Unix(), bars)
+			latestBars, latestErr := monthlyBars, monthlyErr
+			if !shared {
+				latestBars, latestErr = m.dailyHistory(ctx, historyID+"/latest", row.Asset, latestFirst, latest, true)
+			}
+			point := percentageShiftPoint(latest, latestLookback, percentageShiftPrices(latestBars))
+			row.Latest = &point
+			if latestErr != nil {
+				row.LatestError = latestErr.Error()
+			}
 		}(&rows[i])
 	}
 	workers.Wait()
