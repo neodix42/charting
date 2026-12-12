@@ -2,7 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import type {ComparisonBackend,ComparisonSeries} from '../workspace/comparison';
 import {comparisonLabel,comparisonPercent,comparisonPrice,comparisonSource} from '../workspace/comparison';
 import {errorText} from '../types';
-import {assembleHistory,DAY,FEE,dateText,latestClosed,priorCalendarMonth,selectStrategy,simulateStrategy,type Strategy} from '../workspace/strategies';
+import {assembleHistory,FEE,dateText,latestClosed,priorCalendarMonth,selectStrategy,simulateStrategy,type Strategy} from '../workspace/strategies';
 import './ComparisonStrategies.css';
 
 const money=(n:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2}).format(n);
@@ -51,7 +51,7 @@ export function ComparisonStrategies({api}:{api:ComparisonBackend}){
  const positiveYears=simulation?.annual.filter(y=>y.returnPercent>0).length??0;
  const largest=Math.max(initial,...(simulation?.annual.map(y=>y.end)??[]));
  const overall=simulation?100*(simulation.final/initial-1):0;
- const nextReview=signal?new Date(Date.UTC(new Date(signal.date*1000+DAY*1000).getUTCFullYear(),new Date(signal.date*1000+DAY*1000).getUTCMonth()+1,1)).toISOString().slice(0,10):'';
+ const nextReview=signal?new Date(Date.UTC(new Date(signal.date*1000).getUTCFullYear(),new Date(signal.date*1000).getUTCMonth()+1,1)).toISOString().slice(0,10):'';
  return <section id="comparison-strategies-panel" role="tabpanel" aria-labelledby="comparison-strategies-tab" className="comparison-strategies">
   <div className="strategy-heading"><h2>Market-Regime Dual Momentum Rotation</h2><p className="comparison-note">Independent hypothetical portfolios. No orders are sent and scheduled ChatGPT portfolios are not modified.</p></div>
   <div className="comparison-controls strategy-controls">
