@@ -17,7 +17,7 @@ test('Ranked monthly change shows momentum and close in the same cell and releas
  const table=shift.getByRole('table',{name:'Monthly momentum and signal closing prices'});
  await expect(table).toBeVisible();
  await expect(table.locator('thead th')).toHaveCount(15);
- await expect(table.locator('thead th').first()).toHaveText('Rank');
+ await expect(table.locator('thead th').first().getByRole('button',{name:'Rank',exact:true})).toBeVisible();
  const latestHeader=table.getByRole('columnheader').filter({has:page.getByRole('button',{name:lastCloseHeader,exact:true})});
  await expect(latestHeader).toContainText('90-day momentum');
  const count=shift.getByLabel('Percentage shift assets');
@@ -53,7 +53,7 @@ test('Ranked monthly change shows momentum and close in the same cell and releas
  await expect(shift).toHaveCount(0);
 });
 
-test('Ranked monthly change highlights the full asset row and sorts monthly and latest percentages with missing values last',async({page})=>{
+test('Ranked monthly change highlights whole rows and sorts by rank, month and latest momentum',async({page})=>{
  await page.clock.setFixedTime(new Date('2026-12-12T12:00:00Z'));
  await openTestApp(page);
  await page.getByRole('tab',{name:'Comparison',exact:true}).click();
@@ -64,6 +64,9 @@ test('Ranked monthly change highlights the full asset row and sorts monthly and 
  await assets.selectOption('100');
  const table=shift.getByRole('table',{name:'Monthly momentum and signal closing prices'});
  const ranks=table.locator('tbody tr td:first-child');
+ const rankHeader=table.getByRole('columnheader',{name:'Rank',exact:true});
+ const rankButton=rankHeader.getByRole('button',{name:'Rank',exact:true});
+ await expect(rankHeader).toHaveAttribute('aria-sort','ascending');
  await expect(ranks).toHaveText(['16','40','85']);
 
  const near=table.locator('tbody tr').filter({has:page.getByText('NEAR',{exact:true})});
@@ -90,8 +93,15 @@ test('Ranked monthly change highlights the full asset row and sorts monthly and 
   await expect(ranks).toHaveText(ascending);
  };
  await assertSort('Jan',['16','40','85'],['40','16','85']);
- await assertSort(lastCloseHeader,['40','16','85'],['16','40','85']);
+ await rankButton.click();
+ await expect(rankHeader).toHaveAttribute('aria-sort','ascending');
+ await expect(ranks).toHaveText(['16','40','85']);
  await expect(table.getByRole('columnheader',{name:'Jan',exact:true})).not.toHaveAttribute('aria-sort','ascending');
+ await rankButton.click();
+ await expect(rankHeader).toHaveAttribute('aria-sort','descending');
+ await expect(ranks).toHaveText(['85','40','16']);
+ await assertSort(lastCloseHeader,['40','16','85'],['16','40','85']);
+ await expect(rankHeader).not.toHaveAttribute('aria-sort','descending');
  const zenLatest=table.locator('tbody tr').filter({has:page.getByText('ZEN',{exact:true})}).locator('td').last();
  await expect(zenLatest.locator('strong')).toHaveText('—');
  await expect(zenLatest.locator('small')).toHaveText('7.5 USDT');

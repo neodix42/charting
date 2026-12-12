@@ -1,5 +1,15 @@
 # Implementation status — updated 2026-12-12
 
+## Ranked montly change rank sorting — 2026-12-12
+
+Rank is a sortable header. The table initially shows the lowest rank numbers first, and the active Rank header reverses the order when clicked. Switching to Rank from a percentage column restores ascending rank order. Both focused browser cases passed across initial rank order, both Rank directions, and switching to and from percentage sorts. The browser run also built the production frontend. This interaction used browser fixtures and did not require live data or native desktop interaction.
+
+## Ranked montly change sorting and latest close — 2026-12-12
+
+Comparison uses the requested Ranked montly change tab title. Month and Last close headers alternate between descending and ascending percentage order, keeping missing values last. Hover highlights the full asset row. The rightmost column shows the latest completed UTC daily candle date, native quoted close and fixed 90-day momentum. A verified close can still appear when the 90-day window is incomplete. Current and overlapping history ranges share one read, while older years use a separate latest window. FreeCryptoAPI retains its existing role elsewhere because its Istanbul-based daily OHLC has no traded volume and cannot supply the same UTC and volume checks for this table.
+
+Comparison and root binding Go race tests, Comparison vet, TypeScript, lint, 439 frontend unit tests, 51 focused browser cases and the production build passed. An isolated Linux Wails/WebKit smoke exercised the latest date, Go response values, both sort directions and existing rank behavior with an explicit test market source. Linux binary and archive checksums passed. Evidence is under `.tools/verification/ranked-monthly-change/`. Authenticated FreeCryptoAPI calls, live exchange history across the entire universe and Windows desktop interaction were unrun.
+
 ## Comparison Percentage Daily Shift ranks and visible Downloader presets — 2026-12-12
 
 Percentage Daily Shift defaults to Top 30 and offers Top 50 and Top 100 from the same 12 December CoinGecko market-cap snapshot. The first column shows each asset's eligible rank. Rows with no exact preferred or supported market are omitted, leaving gaps in rank. History errors for resolved markets remain visible. Refresh momentum fits its label and aligns at the right edge of the controls. FreeCryptoAPI Downloader shows All assets and each Top preset above the instrument list, with Select all ranked assets for the current preset.

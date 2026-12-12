@@ -9,12 +9,12 @@ const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov',
 const lookbacks=[7,14,30,60,90,180,365];
 const sizes=[30,50,100];
 const displayPercent=(value:number|null)=>value!==null&&value!==0&&Math.abs(value)<.005?(value>0?'+':'−')+'<0.01%':comparisonPercent(value);
-type ShiftSort={column:number;direction:'ascending'|'descending'};
+type ShiftSort={column:number|'rank';direction:'ascending'|'descending'};
 
-function sortShiftRows(rows:ComparisonSeries[],sort:ShiftSort|null,percent:(row:ComparisonSeries,column:number)=>number|null){
- if(!sort)return rows;
+function sortShiftRows(rows:ComparisonSeries[],sort:ShiftSort,percent:(row:ComparisonSeries,column:number)=>number|null){
+ const value=(row:ComparisonSeries)=>sort.column==='rank'?row.rank??null:percent(row,sort.column);
  return [...rows].sort((left,right)=>{
-  const a=percent(left,sort.column),b=percent(right,sort.column);
+  const a=value(left),b=value(right);
   if(a===null)return b===null?0:1;
   if(b===null)return -1;
   return sort.direction==='ascending'?a-b:b-a;
@@ -25,7 +25,11 @@ export function ComparisonPercentageDailyShift({api}:{api:ComparisonBackend}){
  const currentYear=new Date().getUTCFullYear();
  const [year,setYear]=useState(currentYear),[lookback,setLookback]=useState(90),[size,setSize]=useState(30),[refresh,setRefresh]=useState(0);
  const [rows,setRows]=useState<ComparisonSeries[]>([]),[busy,setBusy]=useState(true),[error,setError]=useState('');
- const [sort,setSort]=useState<ShiftSort|null>(null);
+ const [sort,setSort]=useState<ShiftSort>({column:'rank',direction:'ascending'});
+ const changeSort=(column:ShiftSort['column'])=>setSort(current=>{
+  if(current.column===column)return {column,direction:current.direction==='ascending'?'descending':'ascending'};
+  return {column,direction:column==='rank'?'ascending':'descending'};
+ });
  const times=months.map((_,index)=>Date.UTC(year,index,1)/1000-2*DAY);
  useEffect(()=>{
   let active=true,started=false;
@@ -71,10 +75,12 @@ export function ComparisonPercentageDailyShift({api}:{api:ComparisonBackend}){
   {!busy&&!error&&rows.length===0&&<p role="status">No assets in the Top {size} have a supported market in the current catalog.</p>}
   {!busy&&!error&&rows.length>0&&<div className="percentage-shift-table-wrap" role="region" tabIndex={0} aria-label="Scrollable percentage daily shift table">
    <table className="percentage-shift-table" aria-label="Monthly momentum and signal closing prices">
-    <thead><tr><th scope="col" className="percentage-shift-rank">Rank</th><th scope="col" className="percentage-shift-asset">Asset / market</th>{columns.map(({name,title},index)=>{
-     const direction=sort?.column===index?sort.direction:undefined,latest=index===months.length;
+    <thead><tr><th scope="col" className="percentage-shift-rank" aria-sort={sort.column==='rank'?sort.direction:undefined}>
+     <button type="button" className="percentage-shift-sort" onClick={()=>changeSort('rank')}>Rank <span aria-hidden="true">{sort.column==='rank'?(sort.direction==='ascending'?'↑':'↓'):'↕'}</span></button>
+    </th><th scope="col" className="percentage-shift-asset">Asset / market</th>{columns.map(({name,title},index)=>{
+     const direction=sort.column===index?sort.direction:undefined,latest=index===months.length;
      return <th scope="col" key={index} aria-sort={direction} className={latest?'percentage-shift-latest':undefined} title={title}>
-      <button type="button" className="percentage-shift-sort" onClick={()=>setSort({column:index,direction:direction==='descending'?'ascending':'descending'})}>{name} <span aria-hidden="true">{direction==='descending'?'↓':direction==='ascending'?'↑':'↕'}</span></button>
+      <button type="button" className="percentage-shift-sort" onClick={()=>changeSort(index)}>{name} <span aria-hidden="true">{direction==='descending'?'↓':direction==='ascending'?'↑':'↕'}</span></button>
       {latest&&<small>90-day momentum</small>}
      </th>;
     })}</tr></thead>
