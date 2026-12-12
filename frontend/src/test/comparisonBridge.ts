@@ -131,6 +131,10 @@ export function comparisonBridge():ComparisonBackend {
   async GetComparisonView(){calls.view++;const value=copyComparisonView(view);if(viewGate)await viewGate;if(errors.view)throw Error(errors.view);return value;},
   async SaveComparisonView(value){calls.save++;validate(value);const next=copyComparisonView(value);if(saveGate)await saveGate;if(errors.save)throw Error(errors.save);view=next;writes.push(copyComparisonView(next));sessionStorage.setItem(key,JSON.stringify(view));return copyComparisonView(view);},
   async GetComparisonCatalog(){calls.catalog++;if(errors.catalog)throw Error(errors.catalog);return structuredClone(catalog);},
+  async GetComparisonPercentageDailyShift(_requestId,year,lookback){
+   const asset=markets.find(value=>value.symbol==='NEAR')!;
+   return [{asset,error:'',points:Array.from({length:12},(_,index)=>({time:Date.UTC(year,index,1)/1000-2*86400,close:index===0?2.961:null,pct:index===0?(lookback===90?53.80220236858508:lookback):null}))}];
+  },
   GetComparisonDailyChanges:getDaily,
   GetComparisonDailyChangesAt:getDaily,
   GetComparisonOverview:getOverview,

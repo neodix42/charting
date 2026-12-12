@@ -18,6 +18,7 @@ export interface ComparisonBackend {
  GetComparisonView():Promise<ComparisonView>;
  SaveComparisonView(view:ComparisonView):Promise<ComparisonView>;
  GetComparisonCatalog():Promise<ComparisonCatalog>;
+ GetComparisonPercentageDailyShift(requestId:string,year:number,lookback:number):Promise<ComparisonSeries[]>;
  GetComparisonDailyChanges(requestId:string,view:ComparisonView):Promise<ComparisonResult>;
  GetComparisonDailyChangesAt(requestId:string,view:ComparisonView,endTime:number):Promise<ComparisonResult>;
  GetComparisonOverview(requestId:string,view:ComparisonView):Promise<ComparisonOverview>;

@@ -474,6 +474,10 @@ export function CancelComparisonRequest(arg1) {
   return window['go']['main']['App']['CancelComparisonRequest'](arg1);
 }
 
+export function GetComparisonPercentageDailyShift(arg1, arg2, arg3) {
+  return window['go']['main']['App']['GetComparisonPercentageDailyShift'](arg1, arg2, arg3);
+}
+
 export function GetComparisonCatalog() {
   return window['go']['main']['App']['GetComparisonCatalog']();
 }
