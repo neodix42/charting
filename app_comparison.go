@@ -78,12 +78,12 @@ func (a *App) GetComparisonCatalog() (comparison.Catalog, error) {
 	}
 	return manager.Catalog(ctx)
 }
-func (a *App) GetComparisonPercentageDailyShift(requestID string, year, lookback int) ([]comparison.Series, error) {
+func (a *App) GetComparisonPercentageDailyShift(requestID string, year, lookback, limit int) ([]comparison.Series, error) {
 	manager, ctx, err := a.comparisonService()
 	if err != nil {
 		return nil, err
 	}
-	return manager.PercentageDailyShift(ctx, requestID, year, lookback)
+	return manager.PercentageDailyShift(ctx, requestID, year, lookback, limit)
 }
 
 func (a *App) GetComparisonDailyChanges(requestID string, view comparison.View) (comparison.Result, error) {

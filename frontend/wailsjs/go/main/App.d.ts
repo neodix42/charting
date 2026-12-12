@@ -254,7 +254,7 @@ export function CancelComparisonRequest(arg1:string):Promise<void>;
 
 export function GetComparisonCatalog():Promise<comparison.Catalog>;
 
-export function GetComparisonPercentageDailyShift(arg1:string,arg2:number,arg3:number):Promise<Array<comparison.Series>>;
+export function GetComparisonPercentageDailyShift(arg1:string,arg2:number,arg3:number,arg4:number):Promise<Array<comparison.Series>>;
 
 export function GetComparisonDailyChanges(arg1:string,arg2:comparison.View):Promise<comparison.Result>;
 

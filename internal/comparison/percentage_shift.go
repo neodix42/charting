@@ -2,6 +2,7 @@ package comparison
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"sync"
@@ -10,41 +11,71 @@ import (
 	"cryptodesk/internal/domain"
 )
 
-// Fixed, dated non-stablecoin market-cap universe used by the December 6
-// report. This is not a live market-cap ranking or survivorship-free backtest.
+// CoinGecko USD market-cap order as of 2026-12-12 08:41 UTC, excluding
+// stablecoins, funds and tokenized gold. Keep the TON identity for the exact
+// historical research venue after CoinGecko renamed the asset to GRAM.
 var percentageShiftSymbols = []string{
 	"BTC", "ETH", "BNB", "XRP", "SOL", "TRX", "HYPE", "ZEC", "LEO", "DOGE",
-	"LINK", "WBT", "XMR", "ADA", "XLM", "NEAR", "BCH", "BTW", "CC", "LTC",
-	"AVAX", "SUI", "UNI", "TON", "HBAR", "SHIB", "TAO", "CRO", "QNT", "RAIN",
+	"XMR", "WBT", "LINK", "ADA", "XLM", "BCH", "NEAR", "LTC", "BTW", "CC",
+	"AVAX", "SUI", "UNI", "TON", "HBAR", "SHIB", "OKB", "CRO", "TAO", "QNT",
+	"PEPE", "ENA", "AAVE", "RAIN", "PIEVERSE", "M", "JST", "HTX", "VVV", "ONDO",
+	"ASTER", "SKY", "DOT", "BGB", "ALGO", "MORPHO", "ICP", "PUMP", "MNT", "WLD",
+	"ETC", "GT", "ARB", "POL", "KAS", "NIGHT", "JUP", "PEARL", "PI", "KCS",
+	"RENDER", "ATOM", "NEXO", "BDX", "INJ", "XDC", "币安人生", "LIT", "CAKE", "ZRO",
+	"HASH", "STX", "FLR", "DASH", "BTT", "ETHFI", "VET", "FIL", "PYTH", "STRK",
+	"APEPE", "DRV", "RAY", "APT", "BSV", "AERO", "STABLE", "SUN", "GRASS", "TRUMP",
+	"TIA", "SPX", "OHM", "LUNC", "BTSE", "XTZ", "OZO", "PENGU", "CRV", "BEAM",
 }
 
-// Preserve the research markets. Do not silently replace a missing fixed
-// venue. Other rows prefer verified USD-quoted spot markets deterministically.
+type percentageShiftMarketIdentity struct{ exchange, market, nativeID, symbol string }
+
+// Preserve the exact research venues and resolve shared or renamed tickers
+// only against verified market identities. The catalog still decides availability.
+var percentageShiftExactMarkets = map[string][]percentageShiftMarketIdentity{
+	"BTC":  {{"coinbase", "spot", "BTC-USD", "BTC"}},
+	"ETH":  {{"binance", "spot", "ETHUSDT", "ETH"}},
+	"HYPE": {{"hyperliquid", "perpetual", "HYPE", "HYPE"}},
+	"ZEC":  {{"binance", "spot", "ZECUSDT", "ZEC"}},
+	"NEAR": {{"hyperliquid", "perpetual", "NEAR", "NEAR"}},
+	"XMR":  {{"bybit", "perpetual", "XMRPERP", "XMR"}},
+	"SUI":  {{"binance", "spot", "SUIUSDC", "SUI"}},
+	"TON":  {{"coinbase", "spot", "TON-USD", "TON"}},
+	"QNT":  {{"binance", "spot", "QNTUSDT", "QNT"}},
+	// The ranked Beam is the gaming chain. Binance uses BEAMX for this
+	// token and formerly used BEAM for the unrelated privacy coin.
+	"BEAM": {
+		{"binance", "spot", "BEAMXUSDT", "BEAMX"},
+		{"binance", "spot", "BEAMXUSDC", "BEAMX"},
+		{"bybit", "spot", "BEAMUSDT", "BEAM"},
+		{"coinbase", "spot", "BEAM-USD", "BEAM"},
+	},
+	// Ranked LIT is Lighter. The retired Binance LIT market was Litentry.
+	"LIT": {
+		{"bybit", "spot", "LITUSDT", "LIT"},
+		{"coinbase", "spot", "LIGHTER-USD", "LIGHTER"},
+	},
+	// The ranked BitTorrent token trades as BTTC on Binance.
+	"BTT": {
+		{"binance", "spot", "BTTCUSDT", "BTTC"},
+		{"bybit", "spot", "BTTUSDT", "BTT"},
+	},
+}
+
 func percentageShiftMarket(symbol string, catalog Catalog) Asset {
-	type preferredMarket struct{ exchange, market, native string }
-	fixed := map[string]preferredMarket{
-		"BTC":  {"coinbase", "spot", "BTC-USD"},
-		"ETH":  {"binance", "spot", "ETHUSDT"},
-		"HYPE": {"hyperliquid", "perpetual", "HYPE"},
-		"ZEC":  {"binance", "spot", "ZECUSDT"},
-		"NEAR": {"hyperliquid", "perpetual", "NEAR"},
-		"XMR":  {"bybit", "perpetual", "XMRPERP"},
-		"SUI":  {"binance", "spot", "SUIUSDC"},
-		"TON":  {"coinbase", "spot", "TON-USD"},
-		"QNT":  {"binance", "spot", "QNTUSDT"},
-	}
-	missing := Asset{ID: symbol, Symbol: symbol, Name: symbol}
-	if p, ok := fixed[symbol]; ok {
-		id := MarketID(p.exchange, p.market, p.native)
-		for _, a := range catalog.Markets {
-			if a.ID == id && a.Symbol == symbol && a.FeedKey != nil {
-				return a
+	if exactMarkets, restricted := percentageShiftExactMarkets[symbol]; restricted {
+		for _, target := range exactMarkets {
+			id := MarketID(target.exchange, target.market, target.nativeID)
+			for _, asset := range catalog.Markets {
+				if asset.ID == id && asset.Symbol == target.symbol && asset.FeedKey != nil {
+					asset.Symbol = symbol
+					return asset
+				}
 			}
 		}
-		missing.ID, missing.Exchange, missing.Market, missing.NativeID = id, p.exchange, p.market, p.native
-		return missing
+		return Asset{}
 	}
-	best, bestRank := missing, 100
+	var best Asset
+	bestRank := 100
 	venues := map[string]int{"binance": 0, "bybit": 1, "coinbase": 2, "hyperliquid": 3}
 	quotes := map[string]int{"USDT": 0, "USDC": 1, "USD": 2}
 	for _, a := range catalog.Markets {
@@ -120,12 +151,18 @@ func percentageShiftPoints(times []int64, lookback int, now int64, bars []domain
 
 // Reuse Comparison's exact-market history/cache and cancellation. This
 // analytical view does not modify saved chart selections or trade state.
-func (m *Manager) PercentageDailyShift(parent context.Context, id string, year, lookback int) ([]Series, error) {
+func (m *Manager) PercentageDailyShift(parent context.Context, id string, year, lookback, limit int) ([]Series, error) {
 	now := m.opts.Now().UTC()
 	if year < 2009 || year > now.Year() || lookback < 1 || lookback > 365 {
 		return nil, fmt.Errorf("percentage daily shift requires a year from 2009 through %d and 1–365 lookback days", now.Year())
 	}
-	ctx, done, err := m.rotationOperation(parent, id, len(percentageShiftSymbols))
+	if limit == 0 {
+		limit = 30
+	}
+	if limit != 30 && limit != 50 && limit != 100 {
+		return nil, errors.New("percentage daily shift requires a Top 30, Top 50 or Top 100 universe")
+	}
+	ctx, done, err := m.rotationOperation(parent, id, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -142,18 +179,18 @@ func (m *Manager) PercentageDailyShift(parent context.Context, id string, year, 
 			last = at
 		}
 	}
-	rows := make([]Series, len(percentageShiftSymbols))
+	rows := make([]Series, 0, limit)
+	for i, symbol := range percentageShiftSymbols[:limit] {
+		asset := percentageShiftMarket(symbol, catalog)
+		if asset.FeedKey != nil {
+			rows = append(rows, Series{Asset: asset, Rank: i + 1, Points: percentageShiftPoints(times, lookback, now.Unix(), nil)})
+		}
+	}
 	var workers sync.WaitGroup
 	slots := make(chan struct{}, 4)
-	for i, symbol := range percentageShiftSymbols {
-		asset := percentageShiftMarket(symbol, catalog)
-		rows[i] = Series{Asset: asset, Points: percentageShiftPoints(times, lookback, now.Unix(), nil)}
-		if asset.FeedKey == nil {
-			rows[i].Error = "Exact preferred market or supported USD-quoted spot market unavailable in the current catalog"
-			continue
-		}
+	for i := range rows {
 		workers.Add(1)
-		go func(index int, a Asset) {
+		go func(row *Series) {
 			defer workers.Done()
 			select {
 			case slots <- struct{}{}:
@@ -161,13 +198,13 @@ func (m *Manager) PercentageDailyShift(parent context.Context, id string, year, 
 				return
 			}
 			defer func() { <-slots }()
-			bars, e := m.dailyHistory(ctx, fmt.Sprintf("%s/shift%d", id, index), a, first, last, true)
+			bars, e := m.dailyHistory(ctx, fmt.Sprintf("%s/shift%d", id, row.Rank), row.Asset, first, last, true)
 			if e != nil {
-				rows[index].Error = e.Error()
+				row.Error = e.Error()
 				return
 			}
-			rows[index].Points = percentageShiftPoints(times, lookback, now.Unix(), bars)
-		}(i, asset)
+			row.Points = percentageShiftPoints(times, lookback, now.Unix(), bars)
+		}(&rows[i])
 	}
 	workers.Wait()
 	if err := ctx.Err(); err != nil {

@@ -1,4 +1,10 @@
-# Implementation status — updated 2026-12-11
+# Implementation status — updated 2026-12-12
+
+## Comparison Percentage Daily Shift ranks and visible Downloader presets — 2026-12-12
+
+Percentage Daily Shift defaults to Top 30 and offers Top 50 and Top 100 from the same 12 December CoinGecko market-cap snapshot. The first column shows each asset's eligible rank. Rows with no exact preferred or supported market are omitted, leaving gaps in rank. History errors for resolved markets remain visible. Refresh momentum fits its label and aligns at the right edge of the controls. FreeCryptoAPI Downloader shows All assets and each Top preset above the instrument list, with Select all ranked assets for the current preset.
+
+Validation passed for the root binding and Comparison Go race suites, frontend lint, 439 frontend unit tests, the production frontend build and 64 browser cases. Isolated Linux Wails/WebKit smoke verified the production bridge, rank gaps, all three Comparison presets and Refresh alignment using an explicit test market source. Evidence is under `.tools/verification/comparison-shift-ranks/`. The CoinGecko snapshot and selected exact market identities were checked against public sources. Full live price histories, authenticated FreeCryptoAPI rankings and Windows desktop interaction were unrun.
 
 ## FreeCryptoAPI Downloader market-cap presets — 2026-12-11
 

@@ -164,6 +164,10 @@ Reviewed SDK 1.0.0 SHA-256: `7107ed87dae8fb7fa0cd45625666d7171b5387b5ece8540e2ce
 
 The SDK identifies `GET /getTop?top=N` as ranking by market cap. The OpenAPI leaves its successful response shape unspecified. FreeCryptoAPI documents a charge of one credit per returned coin. The Downloader requests this endpoint only when a user selects or retries a ranked preset, then matches the provider's ranked base symbols to supported download assets. [Official SDK](https://freecryptoapi.com/sdk) · [Request credit consumption](https://www.freecryptoapi.com/documentation/)
 
+## S27 — Percentage Daily Shift market-cap universe (2026-12-12)
+
+The fixed universe uses the [CoinGecko USD markets snapshot](https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&sparkline=false), sorted by market cap. The first row's update timestamp was `2026-12-12T08:41:45Z`. Raw response SHA-256 `c4a815e726cfd226ab4995d521602607c006f82a679d09161061a833f01c0734`. The first 100 eligible assets span provider ranks 1–141 after stablecoins, gold and tokenized investment products were excluded by CoinGecko ID. The app pins the resulting order and uses Comparison's exact venue histories for price and momentum. Gram keeps the existing TON research market identity. [Coins markets API](https://docs.coingecko.com/reference/coins-markets) · [Gram rebrand and identity](https://www.coingecko.com/en/coins/gram)
+
 ## Source use
 
 Bracketed identifiers in this bundle point here. These are concise paraphrases and original

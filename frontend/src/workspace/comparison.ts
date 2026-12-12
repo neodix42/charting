@@ -6,7 +6,7 @@ export interface ComparisonView {weeks:number;assets:string[]}
 export interface ComparisonAsset {id?:string;symbol:string;displaySymbol?:string;name:string;exchange:string;market:string;nativeId:string;quoteAsset:string;feedKey?:FeedKey}
 export interface ComparisonCatalog {assets:ComparisonAsset[];markets?:ComparisonAsset[];autoError?:string;warnings:string[]}
 export interface ComparisonPoint {time:number;close:number|null;pct:number|null}
-export interface ComparisonSeries {asset:ComparisonAsset;points:ComparisonPoint[];error:string}
+export interface ComparisonSeries {asset:ComparisonAsset;points:ComparisonPoint[];error:string;rank?:number}
 export interface ComparisonResult {requestId:string;weeks:number;baselineTime:number;lastClosedTime:number;asOf:number;series:ComparisonSeries[];warnings:string[]}
 export interface ComparisonOverview {requestId:string;panels:ComparisonResult[]}
 export interface ComparisonSnapshotPeriodResult {directory:string;requestedDays:number;exportedDays:number;fileCount:number;commonStartTime:number;firstEndTime:number;lastEndTime:number}
@@ -18,7 +18,7 @@ export interface ComparisonBackend {
  GetComparisonView():Promise<ComparisonView>;
  SaveComparisonView(view:ComparisonView):Promise<ComparisonView>;
  GetComparisonCatalog():Promise<ComparisonCatalog>;
- GetComparisonPercentageDailyShift(requestId:string,year:number,lookback:number):Promise<ComparisonSeries[]>;
+ GetComparisonPercentageDailyShift(requestId:string,year:number,lookback:number,limit:number):Promise<ComparisonSeries[]>;
  GetComparisonDailyChanges(requestId:string,view:ComparisonView):Promise<ComparisonResult>;
  GetComparisonDailyChangesAt(requestId:string,view:ComparisonView,endTime:number):Promise<ComparisonResult>;
  GetComparisonOverview(requestId:string,view:ComparisonView):Promise<ComparisonOverview>;

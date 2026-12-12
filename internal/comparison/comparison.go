@@ -49,6 +49,7 @@ type Series struct {
 	Asset  Asset   `json:"asset"`
 	Points []Point `json:"points"`
 	Error  string  `json:"error"`
+	Rank   int     `json:"rank,omitempty"`
 }
 type Result struct {
 	RequestID      string   `json:"requestId"`
