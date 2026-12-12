@@ -45,6 +45,11 @@ type Point struct {
 	Close *float64 `json:"close"`
 	Pct   *float64 `json:"pct"`
 }
+// StrategyClose is an authoritative, positive-volume UTC daily close.
+type StrategyClose struct {
+	Time int64 `json:"time"`
+	Close float64 `json:"close"`
+}
 type Series struct {
 	Asset       Asset   `json:"asset"`
 	Points      []Point `json:"points"`
