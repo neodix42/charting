@@ -232,14 +232,22 @@ func (m *Manager) PercentageDailyShift(parent context.Context, id string, year, 
 			if lookback == 90 {
 				all := map[int64]float64{}
 				if monthlyErr == nil {
-					for at, price := range percentageShiftPrices(monthlyBars) { all[at] = price }
+					for at, price := range percentageShiftPrices(monthlyBars) {
+						all[at] = price
+					}
 				}
 				if latestErr == nil {
-					for at, price := range percentageShiftPrices(latestBars) { all[at] = price }
+					for at, price := range percentageShiftPrices(latestBars) {
+						all[at] = price
+					}
 				}
 				row.StrategyCloses = make([]StrategyClose, 0, len(all))
-				for at, price := range all { if at < today { row.StrategyCloses = append(row.StrategyCloses, StrategyClose{Time: at, Close: price}) } }
-				sort.Slice(row.StrategyCloses, func(i,j int) bool { return row.StrategyCloses[i].Time < row.StrategyCloses[j].Time })
+				for at, price := range all {
+					if at < today {
+						row.StrategyCloses = append(row.StrategyCloses, StrategyClose{Time: at, Close: price})
+					}
+				}
+				sort.Slice(row.StrategyCloses, func(i, j int) bool { return row.StrategyCloses[i].Time < row.StrategyCloses[j].Time })
 			}
 			if latestErr != nil {
 				row.LatestError = latestErr.Error()
