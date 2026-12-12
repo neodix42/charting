@@ -190,6 +190,12 @@ func (m *Manager) PercentageDailyShift(parent context.Context, id string, year, 
 			last = at
 		}
 	}
+	// A 90-day report also supplies strategy backtests. Include execution
+	// and mark-to-market closes through year end (or the latest closed day).
+	// Monthly signal dates remain unchanged.
+	if lookback == 90 {
+		last = min(time.Date(year+1, 1, 1, 0, 0, 0, 0, time.UTC).Unix()-day, latest)
+	}
 	// Share overlapping windows without filling the unused years between an
 	// older report and the latest market data.
 	shared := latestFirst <= last+day
