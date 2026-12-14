@@ -24,7 +24,7 @@ export const ScreenerConcurrencySetting=forwardRef<ScreenerConcurrencySettingHan
  return <form hidden={!visible} className="settings-section screener-concurrency-setting" aria-label="Screener worker threads" onSubmit={event=>{event.preventDefault();apply();}}>
   <h3>Worker threads</h3><p>Run Downloader, Enrichment and Refresh with 1–20 workers. The default is 5. Changes apply to subsequent runs; finish or cancel active Screener work before applying.</p>
   {loading&&<p role="status">Loading worker settings…</p>}
-  <label className="setting-row"><span><strong>Worker threads</strong><small>Saved on this computer, separately from workspace exports.</small></span><input type="number" aria-label="Screener worker threads" value={value} min={1} max={20} step={1} required disabled={!info||loading||applying} onChange={event=>{setValue(event.target.value);setError('');}}/></label>
+  <label className="setting-row"><span><strong>Worker threads</strong><small>Saved on this computer and included in password-protected workspace ZIP exports.</small></span><input type="number" aria-label="Screener worker threads" value={value} min={1} max={20} step={1} required disabled={!info||loading||applying} onChange={event=>{setValue(event.target.value);setError('');}}/></label>
   {info&&<small className="muted" role="status" aria-label="Applied Screener worker threads">Applied: {info.concurrency} {info.concurrency===1?'worker':'workers'}{dirty?' · Unapplied changes':''}</small>}
   {info&&!valid&&<p className="candle-storage-error">Enter a whole number from 1 to 20.</p>}
   {error&&<p className="candle-storage-error" role="alert">{error}{!info&&<button type="button" disabled={loading} onClick={()=>setRetry(count=>count+1)}>Retry worker settings</button>}</p>}

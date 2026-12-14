@@ -2,28 +2,38 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import type {ComparisonBackend,ComparisonSeries} from '../workspace/comparison';
 import {comparisonLabel,comparisonPercent,comparisonPrice,comparisonSource} from '../workspace/comparison';
 import {errorText} from '../types';
-import {assembleHistory,FEE,dateText,latestClosed,priorCalendarMonth,selectStrategy,simulateStrategy,type Strategy} from '../workspace/strategies';
+import {assembleHistory,defaultStrategySettings,FEE,dateText,latestClosed,priorCalendarMonth,selectStrategy,simulateStrategy,strategyStartTime,type Strategy,type StrategySettings} from '../workspace/strategies';
 import './ComparisonStrategies.css';
 
 const money=(n:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2}).format(n);
 const percent=(n:number|null)=>comparisonPercent(n);
 type Data={groups:ComparisonSeries[][];kind:'signal'|'history';start:number;end:number;size:number};
 type Flight={id?:string;cancelled:boolean};
-export function ComparisonStrategies({api}:{api:ComparisonBackend}){
- const now=new Date(),currentYear=now.getUTCFullYear(),currentMonth=dateText(latestClosed()).slice(0,7);
- const [strategy,setStrategy]=useState<Strategy>('A'),[size,setSize]=useState(50),[capital,setCapital]=useState('10000');
- const [start,setStart]=useState('2021-01'),[mode,setMode]=useState<'compound'|'reset'>('compound'),[daily,setDaily]=useState(false);
+const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
+export function ComparisonStrategies({api,settings,onSettingsChange}:{api:ComparisonBackend;settings?:StrategySettings;onSettingsChange:(settings:StrategySettings)=>void}){
+ const now=new Date(),currentYear=now.getUTCFullYear(),currentMonth=dateText(latestClosed()).slice(0,7),lastYear=Number(currentMonth.slice(0,4));
+ const preferences=settings??defaultStrategySettings(),{strategy,universeSize:size,startMonth:start,portfolioMode:mode,dailyDefense:daily}=preferences;
+ const [capital,setCapital]=useState(String(preferences.startingCapital));
+ useEffect(()=>setCapital(String(preferences.startingCapital)),[preferences.startingCapital]);
+ const startYear=Number(start.slice(0,4)),startMonthNumber=start.slice(5,7);
+ const edit=(patch:Partial<StrategySettings>)=>onSettingsChange({...preferences,...patch});
  const [data,setData]=useState<Data|null>(null),[busy,setBusy]=useState(false),[progress,setProgress]=useState(''),[error,setError]=useState('');
  const flight=useRef<Flight|null>(null);
  const stop=()=>{const f=flight.current;if(f){f.cancelled=true;if(f.id)void api.CancelComparisonRequest(f.id).catch(()=>{});flight.current=null;}};
  useEffect(()=>()=>stop(),[api]);
- const initial=Number(capital),validCapital=Number.isFinite(initial)&&initial>0;
- const startTime=Date.parse(start+'-01T00:00:00Z')/1000;
- const validStart=Number.isFinite(startTime)&&startTime<=latestClosed()&&startTime>=Date.UTC(2009,0,1)/1000;
+ const initial=Number(capital),validCapital=Number.isFinite(initial)&&initial>0&&initial<=1e18;
+ const startTime=strategyStartTime(start),validStart=startTime!==null;
+ const changeStart=(year:string,month:string)=>{
+  // Changing from an earlier year's December to this year keeps a usable month.
+  const next=year+'-'+month;
+  edit({startMonth:next>currentMonth?currentMonth:next});
+  if(data?.kind==='history')setData(null);
+  setError('');
+ };
  async function load(kind:Data['kind']){
   if(flight.current||!validCapital||kind==='history'&&!validStart)return;
   const f:Flight={cancelled:false};flight.current=f;setBusy(true);setData(null);setError('');
-  const end=latestClosed(),endYear=new Date(end*1000).getUTCFullYear(),firstYear=kind==='history'?new Date(startTime*1000).getUTCFullYear():endYear;
+  const end=latestClosed(),endYear=new Date(end*1000).getUTCFullYear(),requestedStart=kind==='history'?startTime!:end,firstYear=new Date(requestedStart*1000).getUTCFullYear();
   const groups:ComparisonSeries[][]=[];
   try{
    for(let y=firstYear;y<=endYear;y++){
@@ -33,7 +43,7 @@ export function ComparisonStrategies({api}:{api:ComparisonBackend}){
     groups.push(await api.GetComparisonPercentageDailyShift(id,y,90,size));
     f.id=undefined;
    }
-   if(!f.cancelled)setData({groups,kind,start:kind==='history'?startTime:end,end,size});
+   if(!f.cancelled)setData({groups,kind,start:requestedStart,end,size});
   }catch(reason){if(!f.cancelled)setError(errorText(reason));}
   finally{if(flight.current===f){flight.current=null;setBusy(false);setProgress('');}}
  }
@@ -55,17 +65,21 @@ export function ComparisonStrategies({api}:{api:ComparisonBackend}){
  return <section id="comparison-strategies-panel" role="tabpanel" aria-labelledby="comparison-strategies-tab" className="comparison-strategies">
   <div className="strategy-heading"><h2>Market-Regime Dual Momentum Rotation</h2><p className="comparison-note">Independent hypothetical portfolios. No orders are sent and scheduled ChatGPT portfolios are not modified.</p></div>
   <div className="comparison-controls strategy-controls">
-   <label>Strategy<select aria-label="Strategy" value={strategy} onChange={e=>setStrategy(e.target.value as Strategy)}><option value="A">A — Top 4 / BTC market defense</option><option value="B">B — Top 3 / dual momentum</option></select></label>
-   <label>Assets<select aria-label="Strategies asset universe" value={size} disabled={busy} onChange={e=>{setSize(Number(e.target.value));setData(null);setError('');}}>{[30,50,100].map(n=><option key={n} value={n}>Top {n}</option>)}</select></label>
-   <label>Starting capital (USD)<input aria-label="Strategies starting capital" type="number" min="1" step="any" value={capital} onChange={e=>setCapital(e.target.value)}/></label>
-   <label>Start month<input aria-label="Strategies starting month" type="month" min="2009-01" max={currentMonth} value={start} disabled={busy} onChange={e=>{setStart(e.target.value);if(data?.kind==='history')setData(null);}}/></label>
-   <label>Portfolio mode<select aria-label="Strategies portfolio mode" value={mode} onChange={e=>setMode(e.target.value as 'compound'|'reset')}><option value="compound">Compound continuously</option><option value="reset">Reset each year</option></select></label>
-   <label className="strategy-check"><input type="checkbox" checked={daily} onChange={e=>setDaily(e.target.checked)}/> Daily defensive exits (experimental)</label>
+   <label>Strategy<select aria-label="Strategy" value={strategy} onChange={e=>edit({strategy:e.target.value as Strategy})}><option value="A">A — Top 4 / BTC market defense</option><option value="B">B — Top 3 / dual momentum</option></select></label>
+   <label>Assets<select aria-label="Strategies asset universe" value={size} disabled={busy} onChange={e=>{edit({universeSize:Number(e.target.value) as StrategySettings['universeSize']});setData(null);setError('');}}>{[30,50,100].map(n=><option key={n} value={n}>Top {n}</option>)}</select></label>
+   <label>Starting capital (USD)<input aria-label="Strategies starting capital" type="number" min="1" max="1000000000000000000" step="any" value={capital} onChange={e=>{const value=e.target.value,amount=Number(value);setCapital(value);if(Number.isFinite(amount)&&amount>0&&amount<=1e18)edit({startingCapital:amount});}}/></label>
+   <fieldset className="strategy-start-month"><legend>Start month (UTC)</legend><div>
+    <select aria-label="Strategies starting month" value={startMonthNumber} disabled={busy} onChange={e=>changeStart(String(startYear),e.target.value)}>{months.map((name,index)=>{const month=String(index+1).padStart(2,'0');return <option key={month} value={month} disabled={String(startYear)+'-'+month>currentMonth}>{name}</option>;})}</select>
+    <select aria-label="Strategies starting year" value={startYear} disabled={busy} onChange={e=>changeStart(e.target.value,startMonthNumber)}>{startYear>lastYear&&<option value={startYear} disabled>{startYear}</option>}{Array.from({length:Math.max(0,lastYear-2009+1)},(_,i)=>lastYear-i).map(year=><option key={year} value={year}>{year}</option>)}</select>
+   </div></fieldset>
+   <label>Portfolio mode<select aria-label="Strategies portfolio mode" value={mode} onChange={e=>edit({portfolioMode:e.target.value as 'compound'|'reset'})}><option value="compound">Compound continuously</option><option value="reset">Reset each year</option></select></label>
+   <label className="strategy-check"><input type="checkbox" checked={daily} onChange={e=>edit({dailyDefense:e.target.checked})}/> Daily defensive exits (experimental)</label>
    <button type="button" disabled={busy||!validCapital||!validStart} onClick={()=>void load('history')}>Run backtest</button>
    <button type="button" disabled={busy||!validCapital} onClick={()=>void load('signal')}>Analyze current market</button>
    {busy&&<button type="button" onClick={()=>{stop();setBusy(false);setProgress('');}}>Cancel</button>}
   </div>
-  {!validCapital&&<p role="alert">Enter positive starting capital.</p>}
+  {!validCapital&&<p role="alert">Enter positive starting capital of at most 1e18 USD.</p>}
+  {!validStart&&<p role="alert">Choose a start month from January 2009 through {currentMonth}. Its first UTC day must have completed.</p>}
   {busy&&<p role="status" aria-live="polite">{progress}</p>}
   {error&&<p className="screener-error" role="alert">{error}</p>}
   <div className="strategy-rules">

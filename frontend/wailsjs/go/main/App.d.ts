@@ -15,6 +15,7 @@ import {telegram} from '../models';
 import {storage} from '../models';
 import {main} from '../models';
 import {networkinfo} from '../models';
+import {portable} from '../models';
 
 export function AddTradeScreen(arg1:string,arg2:string,arg3:string):Promise<trading.TradeScreen>;
 
@@ -23,6 +24,8 @@ export function AddTradeScreenFile(arg1:string,arg2:string):Promise<trading.Trad
 export function AttachChart(arg1:string,arg2:number,arg3:domain.FeedKey,arg4:number,arg5:number):Promise<market.Snapshot>;
 
 export function CancelDucascopyConnectionTest():Promise<jforex.Info>;
+
+export function CancelPortableWorkspaceImport(arg1:string):Promise<void>;
 
 export function CancelPredictionStatisticsDownload(arg1:Array<string>):Promise<screener.Info>;
 
@@ -43,6 +46,8 @@ export function CheckScreenerLiveAlert(arg1:string):Promise<screener.LiveAlertsI
 export function CheckScreenerLiveAlerts():Promise<screener.LiveAlertsInfo>;
 
 export function ChooseCandleStorageDirectory():Promise<string>;
+
+export function ChoosePortableWorkspaceImport():Promise<main.PortableWorkspaceImportSelection>;
 
 export function ChoosePredictionModelDirectory():Promise<string>;
 
@@ -83,6 +88,10 @@ export function EstimateTrade(arg1:domain.FeedKey,arg2:string):Promise<trading.E
 export function DownloadPredictionStatisticsData(arg1:predictions.StatisticsRequest):Promise<screener.Info>;
 
 export function ExportWorkspace():Promise<string>;
+
+export function ExportPortableWorkspace(arg1:string,arg2:boolean):Promise<string>;
+
+export function GetPortableWorkspaceEstimate(arg1:boolean):Promise<portable.SizeEstimate>;
 
 export function FrontendReady():Promise<void>;
 
@@ -179,6 +188,8 @@ export function GetTradeScreenGallery(arg1:trading.TradeScreenGalleryQuery):Prom
 export function GetTradingStatus(arg1:domain.FeedKey):Promise<trading.Status>;
 
 export function ImportWorkspace():Promise<storage.Loaded>;
+
+export function ImportPortableWorkspace(arg1:string,arg2:string):Promise<main.PortableWorkspaceImportResult>;
 
 export function ListInstruments(arg1:string):Promise<Array<domain.Instrument>>;
 

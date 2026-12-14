@@ -20,8 +20,17 @@ const day = int64(86400)
 const MaxWeeks, MaxAssets = 104, 20
 
 type View struct {
-	Weeks  int      `json:"weeks"`
-	Assets []string `json:"assets"`
+	Weeks      int               `json:"weeks"`
+	Assets     []string          `json:"assets"`
+	Strategies *StrategySettings `json:"strategies,omitempty"`
+}
+type StrategySettings struct {
+	Strategy        string  `json:"strategy"`
+	StartMonth      string  `json:"startMonth"`
+	UniverseSize    int     `json:"universeSize"`
+	StartingCapital float64 `json:"startingCapital"`
+	PortfolioMode   string  `json:"portfolioMode"`
+	DailyDefense    bool    `json:"dailyDefense"`
 }
 type Asset struct {
 	ID            string          `json:"id,omitempty"`
@@ -45,19 +54,20 @@ type Point struct {
 	Close *float64 `json:"close"`
 	Pct   *float64 `json:"pct"`
 }
+
 // StrategyClose is an authoritative, positive-volume UTC daily close.
 type StrategyClose struct {
-	Time int64 `json:"time"`
+	Time  int64   `json:"time"`
 	Close float64 `json:"close"`
 }
 type Series struct {
 	StrategyCloses []StrategyClose `json:"strategyCloses,omitempty"`
-	Asset       Asset   `json:"asset"`
-	Points      []Point `json:"points"`
-	Error       string  `json:"error"`
-	Rank        int     `json:"rank,omitempty"`
-	Latest      *Point  `json:"latest,omitempty"`
-	LatestError string  `json:"latestError,omitempty"`
+	Asset          Asset           `json:"asset"`
+	Points         []Point         `json:"points"`
+	Error          string          `json:"error"`
+	Rank           int             `json:"rank,omitempty"`
+	Latest         *Point          `json:"latest,omitempty"`
+	LatestError    string          `json:"latestError,omitempty"`
 }
 type Result struct {
 	RequestID      string   `json:"requestId"`
@@ -133,6 +143,26 @@ func normalizeView(value View) (View, error) {
 		return View{}, fmt.Errorf("comparison requires 1–%d weeks and at most %d assets", MaxWeeks, MaxAssets)
 	}
 	result := View{Weeks: value.Weeks, Assets: make([]string, 0, len(value.Assets))}
+	if value.Strategies != nil {
+		settings := *value.Strategies
+		start, err := time.Parse("2006-01", settings.StartMonth)
+		if err != nil || start.Year() < 2009 {
+			return View{}, errors.New("strategy start month must be YYYY-MM from January 2009 onward")
+		}
+		if settings.Strategy != "A" && settings.Strategy != "B" {
+			return View{}, errors.New("choose strategy A or B")
+		}
+		if settings.UniverseSize != 30 && settings.UniverseSize != 50 && settings.UniverseSize != 100 {
+			return View{}, errors.New("strategy asset universe must be 30, 50 or 100")
+		}
+		if math.IsNaN(settings.StartingCapital) || math.IsInf(settings.StartingCapital, 0) || settings.StartingCapital <= 0 || settings.StartingCapital > 1e18 {
+			return View{}, errors.New("strategy starting capital must be positive and at most 1e18 USD")
+		}
+		if settings.PortfolioMode != "compound" && settings.PortfolioMode != "reset" {
+			return View{}, errors.New("strategy portfolio mode must be compound or reset")
+		}
+		result.Strategies = &settings
+	}
 	seen := map[string]bool{}
 	for _, symbol := range value.Assets {
 		symbol = strings.TrimSpace(symbol)

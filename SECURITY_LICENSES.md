@@ -3,7 +3,7 @@
 This is a new public-data chart application, not a modified TradingView client. Do not extract
 TradingView Desktop code, load its private APIs, impersonate paid sessions or rely on an
 existing TradingView login. Use the published Lightweight Charts package and documented
-exchange market data. Public market data is the default. Explicit chart trades use a dedicated Hyperliquid API wallet or the configured JForex account, after a fresh provider preview and one-use confirmation. No withdrawal/transfer or seed-phrase controls are implemented. Hyperliquid main-wallet keys are rejected; API keys and JForex passwords are machine-local, owner-only files and are excluded from workspace exports and bridge read responses.
+exchange market data. Public market data is the default. Explicit chart trades use a dedicated Hyperliquid API wallet or the configured JForex account, after a fresh provider preview and one-use confirmation. No withdrawal/transfer or seed-phrase controls are implemented. Hyperliquid main-wallet keys are rejected; API keys and JForex passwords are stored in owner-only local files and are excluded from ordinary bridge read responses. Explicit portable workspace exports include saved credentials only inside password-protected AES-256 ZIP entries; legacy workspace JSON remains credential-free.
 
 Treat exchange messages, product names and imported workspaces as untrusted data. Apply body
 and queue limits, strict parsing and schema checks. Render labels as text, not raw HTML.

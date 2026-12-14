@@ -1,5 +1,5 @@
 import type {FeedKey} from '../types';
-import type {ComparisonAsset,ComparisonBackend,ComparisonCatalog,ComparisonResult,ComparisonOverview,ComparisonView,ComparisonSnapshotPeriodResult,ComparisonSnapshotPeriodCoverage} from '../workspace/comparison';
+import type {ComparisonAsset,ComparisonBackend,ComparisonCatalog,ComparisonResult,ComparisonOverview,ComparisonView,ComparisonSnapshotPeriodResult,ComparisonSnapshotPeriodCoverage,ComparisonSeries} from '../workspace/comparison';
 import {comparisonDate,comparisonIdentity,copyComparisonView,defaultComparisonView} from '../workspace/comparison';
 import {comparisonChartDiagnostics,comparisonChartResources} from '../components/ComparisonChart';
 import {rotationBridge} from './rotationBridge';
@@ -25,6 +25,8 @@ export function comparisonBridge():ComparisonBackend {
  let saveGate:Promise<void>|undefined,releaseSave:(()=>void)|undefined,viewGate:Promise<void>|undefined,releaseView:(()=>void)|undefined,holdNext=0,holdNextOverview=0;
  const calls={view:0,save:0,catalog:0,data:0,cancel:0},writes:ComparisonView[]=[],requests:Array<{requestId:string;view:ComparisonView;endTime:number}>=[],overviewRequests:Array<{requestId:string;view:ComparisonView;endTime:number}>=[],cancelled:string[]=[];
  let overviewCalls=0,holdNextSnapshotPeriod=0;
+ const percentageRequests:Array<{requestId:string;year:number;lookback:number;limit:number}>=[];
+ let strategySeries:Record<number,ComparisonSeries[]>={};
  let periodResult:Partial<ComparisonSnapshotPeriodResult>={};
  const snapshotPeriods:Array<{requestId:string;view:ComparisonView;periods:number[];endTime:number;days:number}>=[],pendingPeriods=new Map<string,{result:ComparisonSnapshotPeriodResult;resolve:(value:ComparisonSnapshotPeriodResult)=>void;reject:(reason:unknown)=>void}>();
  let historyResult:Partial<ComparisonSnapshotPeriodCoverage>={},holdNextSnapshotHistory=0;
@@ -83,6 +85,8 @@ export function comparisonBridge():ComparisonBackend {
  Object.assign(window,{
   __testComparisonView:()=>copyComparisonView(view),__testComparisonCalls:()=>({...calls}),__testComparisonWrites:()=>structuredClone(writes),__testComparisonRequests:()=>structuredClone(requests),__testComparisonCancelled:()=>[...cancelled],__testComparisonLastResult:()=>structuredClone(lastResult),__testComparisonLastOverview:()=>structuredClone(lastOverview),__testComparisonChartResources:()=>({...comparisonChartResources}),__testComparisonChart:(time?:number,id?:string)=>comparisonChartDiagnostics.read(time,id),__testComparisonCharts:(time?:number)=>comparisonChartDiagnostics.readAll(time),
   __testComparisonOverviewCalls:()=>overviewCalls,__testComparisonOverviewRequests:()=>structuredClone(overviewRequests),
+  __testComparisonPercentageRequests:()=>structuredClone(percentageRequests),
+  __testComparisonStrategySeries:(value:Record<number,ComparisonSeries[]>)=>{strategySeries=structuredClone(value);},
   __testComparisonErrors:(value:typeof errors)=>{errors={...value};},
   __testComparisonSnapshotPeriods:()=>structuredClone(snapshotPeriods),__testComparisonSnapshotPeriodResult:(value:Partial<ComparisonSnapshotPeriodResult>)=>{periodResult={...value};},
   __testComparisonHoldNextSnapshotPeriod:()=>{holdNextSnapshotPeriod++;},__testComparisonPendingSnapshotPeriods:()=>[...pendingPeriods.keys()],
@@ -131,7 +135,9 @@ export function comparisonBridge():ComparisonBackend {
   async GetComparisonView(){calls.view++;const value=copyComparisonView(view);if(viewGate)await viewGate;if(errors.view)throw Error(errors.view);return value;},
   async SaveComparisonView(value){calls.save++;validate(value);const next=copyComparisonView(value);if(saveGate)await saveGate;if(errors.save)throw Error(errors.save);view=next;writes.push(copyComparisonView(next));sessionStorage.setItem(key,JSON.stringify(view));return copyComparisonView(view);},
   async GetComparisonCatalog(){calls.catalog++;if(errors.catalog)throw Error(errors.catalog);return structuredClone(catalog);},
-  async GetComparisonPercentageDailyShift(_requestId,year,lookback,limit){
+  async GetComparisonPercentageDailyShift(requestId,year,lookback,limit){
+   percentageRequests.push({requestId,year,lookback,limit});
+   if(requestId.startsWith('comparison-strategies-')&&strategySeries[year])return structuredClone(strategySeries[year]);
    const ranked=[
     {rank:16,symbol:'NEAR',jan:lookback===90?53.80220236858508:lookback,latest:12.34,lastClose:3.125},
     {rank:40,symbol:'APT',jan:-8.5,latest:24,lastClose:5.01},

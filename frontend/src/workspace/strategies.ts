@@ -3,6 +3,8 @@ import type {ComparisonSeries,ComparisonAsset} from './comparison';
 export const DAY=86400;
 export const FEE=0.001;
 export type Strategy='A'|'B';
+export interface StrategySettings {strategy:Strategy;startMonth:string;universeSize:30|50|100;startingCapital:number;portfolioMode:'compound'|'reset';dailyDefense:boolean}
+export const defaultStrategySettings=():StrategySettings=>({strategy:'A',startMonth:'2021-01',universeSize:50,startingCapital:10000,portfolioMode:'compound',dailyDefense:false});
 export interface History {asset:ComparisonAsset;rank:number;prices:Map<number,number>}
 export interface Candidate {history:History;price:number;momentum:number;confirmation:number|null;eligible:boolean;reason:string}
 export interface Signal {strategy:Strategy;date:number;positive:number;valid:number;breadth:number|null;btc:number|null;status:'BUY'|'CASH'|'DATA_WAIT';reason:string;candidates:Candidate[];selected:Candidate[]}
@@ -12,6 +14,14 @@ export interface Simulation {annual:Annual[];reviews:Review[];equity:{date:numbe
 export const dateText=(day:number)=>new Date(day*1000).toISOString().slice(0,10);
 export const monthStart=(year:number,month:number)=>Date.UTC(year,month,1)/1000;
 export const latestClosed=()=>Math.floor(Date.now()/1000/DAY)*DAY-DAY;
+/** A selected month starts on its first UTC day, only after that day has closed. */
+export function strategyStartTime(value:string,lastClosed=latestClosed()):number|null{
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)||!Number.isFinite(lastClosed))return null;
+ const [year,month]=value.split('-').map(Number);
+ if(year<2009)return null;
+ const start=monthStart(year,month-1);
+ return start<=lastClosed?start:null;
+}
 export const priorCalendarMonth=(day:number)=>{
  const d=new Date(day*1000),last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),0)).getUTCDate();
  return Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,Math.min(d.getUTCDate(),last))/1000;
@@ -60,7 +70,7 @@ export function selectStrategy(histories:History[],strategy:Strategy,date:number
  return {...base,selected,status:selected.length?'BUY':'CASH',reason:selected.length?'Market and asset gates passed':'No eligible assets'};
 }
 export function simulateStrategy(histories:History[],strategy:Strategy,start:number,end:number,initial:number,reset:boolean,dailyDefense=false):Simulation{
- if(!Number.isFinite(initial)||initial<=0||start>end||start%DAY||end%DAY||new Date(start*1000).getUTCDate()!==1)throw Error('Choose a positive balance and a valid first-of-month start.');
+ if(!Number.isFinite(initial)||initial<=0||!Number.isFinite(start)||!Number.isFinite(end)||start>end||start%DAY||end%DAY||new Date(start*1000).getUTCDate()!==1||Number.isNaN(new Date(end*1000).getTime()))throw Error('Choose a positive balance and a valid first-of-month start.');
  let cash=initial,units=new Map<History,number>(),peak=initial,maxDrawdown=0,totalFees=0,yearStart=initial,yearPeak=initial,yearDD=0,yearFees=0;
  const annual:Annual[]=[],reviews:Review[]=[],equity:Simulation['equity']=[];
  function price(h:History,date:number):number{

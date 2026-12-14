@@ -18,6 +18,10 @@ export function CancelDucascopyConnectionTest() {
   return window['go']['main']['App']['CancelDucascopyConnectionTest']();
 }
 
+export function CancelPortableWorkspaceImport(arg1) {
+  return window['go']['main']['App']['CancelPortableWorkspaceImport'](arg1);
+}
+
 export function CancelPredictionStatisticsDownload(arg1) {
   return window['go']['main']['App']['CancelPredictionStatisticsDownload'](arg1);
 }
@@ -56,6 +60,10 @@ export function CheckScreenerLiveAlerts() {
 
 export function ChooseCandleStorageDirectory() {
   return window['go']['main']['App']['ChooseCandleStorageDirectory']();
+}
+
+export function ChoosePortableWorkspaceImport() {
+  return window['go']['main']['App']['ChoosePortableWorkspaceImport']();
 }
 
 export function ChoosePredictionModelDirectory() {
@@ -136,6 +144,14 @@ export function DownloadPredictionStatisticsData(arg1) {
 
 export function ExportWorkspace() {
   return window['go']['main']['App']['ExportWorkspace']();
+}
+
+export function ExportPortableWorkspace(arg1, arg2) {
+  return window['go']['main']['App']['ExportPortableWorkspace'](arg1, arg2);
+}
+
+export function GetPortableWorkspaceEstimate(arg1) {
+  return window['go']['main']['App']['GetPortableWorkspaceEstimate'](arg1);
 }
 
 export function FrontendReady() {
@@ -328,6 +344,10 @@ export function GetTradingStatus(arg1) {
 
 export function ImportWorkspace() {
   return window['go']['main']['App']['ImportWorkspace']();
+}
+
+export function ImportPortableWorkspace(arg1, arg2) {
+  return window['go']['main']['App']['ImportPortableWorkspace'](arg1, arg2);
 }
 
 export function ListInstruments(arg1) {

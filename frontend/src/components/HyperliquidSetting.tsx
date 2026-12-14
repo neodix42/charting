@@ -35,7 +35,7 @@ export const HyperliquidSetting=forwardRef<HyperliquidSettingHandle,{api:Backend
   <label className="candle-storage-path"><span>API wallet private key</span><input type="password" aria-label="Hyperliquid API private key" autoComplete="off" spellCheck={false} value={secret} maxLength={66} placeholder={retained?'Saved key · leave blank to keep':''} disabled={!info||busy||clear} onChange={event=>{setSecret(event.target.value);edit();}}/></label>
   {same&&info?.privateKeyConfigured&&<label><input type="checkbox" checked={clear} disabled={busy} onChange={event=>{setClear(event.target.checked);edit();}}/>Remove saved API key</label>}
   {info?.agentAddress&&<p>API wallet address: <code>{info.agentAddress}</code></p>}
-  <p className="muted">The key is saved on this computer separately from workspace exports and is never returned to this screen. Use the trading account address, not the API wallet address. Opening Settings does not place orders.</p>
+  <p className="muted">The key is saved on this computer and included in password-protected workspace ZIP exports. It is never returned to this screen. Use the trading account address, not the API wallet address. Opening Settings does not place orders.</p>
   {error&&<p role="alert" className="candle-storage-error">{error}{!info&&<button type="button" onClick={()=>setRetry(value=>value+1)}>Retry Hyperliquid settings</button>}</p>}
   {message&&<p role="status">{message}</p>}
   <div className="button-row"><button type="submit" disabled={!dirty||!valid||busy}>{busy?'Working…':'Save credentials'}</button><button type="button" disabled={!info||!valid||clear||busy} onClick={()=>perform(true)}>Test connection</button></div>

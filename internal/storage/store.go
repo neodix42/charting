@@ -328,6 +328,9 @@ func (s *Store) Reset(expected int64) (Loaded, error) {
 	return s.replace(expected, domain.NewWorkspace(), "before reset")
 }
 func (s *Store) replace(expected int64, w domain.Workspace, reason string) (Loaded, error) {
+	return s.replaceWithPortableMarker(expected, w, reason, "")
+}
+func (s *Store) replaceWithPortableMarker(expected int64, w domain.Workspace, reason, portableID string) (Loaded, error) {
 	if err := domain.Validate(w); err != nil {
 		return Loaded{}, err
 	}
@@ -358,6 +361,17 @@ func (s *Store) replace(expected int64, w domain.Workspace, reason string) (Load
 	rev++
 	if _, err = tx.Exec("UPDATE workspace_state SET schema_version=?,revision=?,json_document=?,saved_at=? WHERE id=1", domain.SchemaVersion, rev, string(data), time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 		return Loaded{}, err
+	}
+	if portableID != "" {
+		// The commit marker and workspace replacement share one transaction. On
+		// restart portable profile recovery can distinguish a committed import
+		// from a filesystem installation interrupted before this commit.
+		if _, err = tx.Exec("CREATE TABLE IF NOT EXISTS portable_import_state (id INTEGER PRIMARY KEY CHECK(id=1), transfer_id TEXT NOT NULL)"); err != nil {
+			return Loaded{}, err
+		}
+		if _, err = tx.Exec("INSERT INTO portable_import_state(id,transfer_id) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET transfer_id=excluded.transfer_id", portableID); err != nil {
+			return Loaded{}, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return Loaded{}, err

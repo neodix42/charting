@@ -1,4 +1,4 @@
-import {forwardRef,useImperativeHandle,useRef,useState,type KeyboardEvent} from 'react';
+import {forwardRef,useImperativeHandle,useMemo,useRef,useState,type KeyboardEvent} from 'react';
 import type {Backend,ChartRightGap,Workspace} from '../types';
 import {errorText} from '../types';
 import {DEFAULT_CHART_RIGHT_GAP,type Action} from '../workspace/model';
@@ -30,7 +30,23 @@ export const WorkspaceSettings=forwardRef<WorkspaceSettingsHandle,Props>(functio
  const ducascopy=useRef<DucascopySettingHandle>(null);
  const hyperliquid=useRef<HyperliquidSettingHandle>(null);
  const freecryptoapi=useRef<FreeCryptoAPISettingHandle>(null);
- const flush=async()=>{await telegram.current?.flush();await screenerWorkers.current?.flush();await predictions.current?.flush();await ducascopy.current?.flush();await hyperliquid.current?.flush();await freecryptoapi.current?.flush();};
+ // Folder settings unmount on tab changes. Keep their in-flight writes here so
+ // an export or shutdown still waits after their page has been dismissed.
+ const pendingFolderWrites=useRef(new Set<Promise<unknown>>());
+ function trackFolderWrite<T>(operation:()=>Promise<T>):Promise<T>{
+  const task=Promise.resolve().then(operation);pendingFolderWrites.current.add(task);
+  void task.then(()=>pendingFolderWrites.current.delete(task),()=>pendingFolderWrites.current.delete(task));
+  return task;
+ }
+ const folderAPI=useMemo<Backend>(()=>{
+  const writes:Pick<Backend,'ConfigureCandleStorage'|'ConfigureScreenerDirectory'|'ConfigureComparisonSnapshotDirectory'>={
+   ConfigureCandleStorage:(enabled,directory)=>trackFolderWrite(()=>api.ConfigureCandleStorage(enabled,directory)),
+   ConfigureScreenerDirectory:directory=>trackFolderWrite(()=>api.ConfigureScreenerDirectory(directory)),
+   ConfigureComparisonSnapshotDirectory:directory=>trackFolderWrite(()=>api.ConfigureComparisonSnapshotDirectory(directory)),
+  };
+  return Object.assign(Object.create(api) as Backend,writes);
+ },[api]);
+ const flush=async()=>{await Promise.all([...pendingFolderWrites.current]);await telegram.current?.flush();await screenerWorkers.current?.flush();await predictions.current?.flush();await ducascopy.current?.flush();await hyperliquid.current?.flush();await freecryptoapi.current?.flush();};
  useImperativeHandle(ref,()=>({flush}),[]);
  const close=()=>{void Promise.resolve().then(flush).then(onClose).catch(()=>{});};
  const timezones=Array.from(new Set(['UTC','system',Intl.DateTimeFormat().resolvedOptions().timeZone,'America/New_York','Europe/London','Europe/Berlin','Asia/Dubai','Asia/Tokyo','Asia/Singapore','Australia/Sydney']));
@@ -48,10 +64,10 @@ export const WorkspaceSettings=forwardRef<WorkspaceSettingsHandle,Props>(functio
     <div className="setting-row"><span><strong>Display timezone</strong><small>Candle boundaries always use UTC.</small></span><div className="timezone-controls"><input aria-label="Display timezone" value={zone} list="timezones" onChange={event=>setZone(event.target.value)}/><datalist id="timezones">{timezones.map(value=><option key={value} value={value}/>)}</datalist><button onClick={()=>{try{if(zone!=='system')new Intl.DateTimeFormat('en',{timeZone:zone}).format();const displayTimezone=zone==='system'?Intl.DateTimeFormat().resolvedOptions().timeZone:zone;onChange({type:'settings',displayTimezone});setZone(displayTimezone);}catch{onError('Enter a valid IANA timezone, UTC or system');}}}>Apply</button></div></div>
     <ChartGapSetting value={workspace.chartRightGap??DEFAULT_CHART_RIGHT_GAP} onApply={onChartGap}/>
    </>}
-   {page==='Comparison'&&<ComparisonSnapshotSetting api={api}/>}
-   {page==='Storage'&&<CandleStorageSetting api={api}/>}
-   {page==='Screener'&&<ScreenerDirectorySetting api={api}/>}
-   {page==='Export'&&<div className="settings-section"><h3>Portable workspace</h3><p>Export chart settings, appearance and layout as JSON. Import replaces the workspace after validation and confirmation, with a backup of the current state.</p><div className="button-row"><button onClick={()=>void onNative('export')}>Export JSON…</button><button onClick={()=>void onNative('import')}>Import JSON…</button><button className="danger" onClick={onReset}>Reset workspace…</button></div></div>}
+   {page==='Comparison'&&<ComparisonSnapshotSetting api={folderAPI}/>}
+   {page==='Storage'&&<CandleStorageSetting api={folderAPI}/>}
+   {page==='Screener'&&<ScreenerDirectorySetting api={folderAPI}/>}
+   {page==='Export'&&<div className="settings-section"><h3>Portable workspace</h3><p>Transfer all saved credentials, chart layouts, appearance and tool settings in a password-protected ZIP. Choose whether to include downloaded data and review its approximate size before exporting.</p><p>Import asks for the archive password, validates the contents and backs up the current settings before applying the replacement on restart. Legacy workspace JSON files can also be imported.</p><div className="button-row"><button onClick={()=>void onNative('export')}>Export ZIP…</button><button onClick={()=>void onNative('import')}>Import workspace…</button><button className="danger" onClick={onReset}>Reset workspace…</button></div></div>}
    {page==='Debug'&&<><div className="settings-section"><h3>Diagnostics</h3><p>Check active resources and backend health. Inactive tabs retain configuration and release their market leases.</p><button onClick={()=>void onDiagnostics().then(setDiagnostics).catch(error=>onError(errorText(error)))}>Refresh diagnostics</button>{diagnostics&&<pre className="diagnostics">{JSON.stringify(diagnostics,null,2)}</pre>}</div><div className="settings-section attribution"><strong>Lightweight Charts™ by TradingView</strong><p>Market access and freshness depend on the provider and network. Crypto exchanges use public feeds. FreeCryptoAPI uses your saved API key; Dukascopy uses your saved JForex credentials for market data.</p><button className="text-button" onClick={()=>void api.OpenTradingView().catch(error=>onError(errorText(error)))}>TradingView ↗</button></div></>}
    <ScreenerConcurrencySetting ref={screenerWorkers} api={api} visible={page==='Screener'}/>
    <TelegramBotSetting ref={telegram} api={api} visible={page==='Telegram Bot'}/>

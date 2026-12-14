@@ -1,0 +1,20 @@
+.portable-workspace-backdrop{z-index:60}
+.portable-workspace-dialog{width:min(640px,95vw);max-height:90dvh}
+.portable-workspace-dialog h2{margin-bottom:18px}
+.portable-workspace-dialog p{line-height:1.55;margin:12px 0;color:var(--muted);overflow-wrap:anywhere}
+.portable-workspace-dialog strong{color:var(--text)}
+.portable-data-toggle{display:flex;align-items:flex-start;gap:12px;padding:15px 0;cursor:pointer}
+.portable-data-toggle input{margin-top:4px;flex-shrink:0}
+.portable-data-toggle span{min-width:0}
+.portable-data-toggle small{display:block;color:var(--muted);line-height:1.5;margin-top:5px}
+.portable-sizes{padding:10px 15px;border:1px solid var(--border);background:var(--bg);border-radius:6px;margin:0}
+.portable-sizes>div{display:flex;justify-content:space-between;gap:20px;padding:8px 0;font-size:.92rem}
+.portable-sizes dt{color:var(--muted)}
+.portable-sizes dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.portable-password{display:flex;flex-direction:column;gap:8px;margin:17px 0}
+.portable-password input{width:100%;min-width:0}
+.portable-workspace-dialog .portable-help{font-size:.85rem}
+.portable-workspace-dialog .portable-error,.portable-workspace-dialog .portable-error p{color:var(--danger)}
+.portable-workspace-dialog .modal-actions{margin-top:22px;flex-wrap:wrap}
+.portable-workspace-dialog .portable-filename{overflow-wrap:anywhere}
+@media(max-width:600px){.portable-sizes>div{flex-wrap:wrap;gap:6px}.portable-sizes dd{margin-left:auto}}

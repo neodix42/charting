@@ -79,12 +79,21 @@ Acquire instance lock, open/migrate storage safely, validate workspace, then bui
 Restore exact saved counts, order, layout, scales and viewports; prioritize the selected tab.
 Do not automatically import `capacity-20-tabs-180-charts.json`. It is for tests only.
 
-Export a validated workspace JSON through a file dialog; include schemaVersion, no credentials,
-no caches or runtime handles. Import is transactional replace in v1, not ambiguous merge.
-Read at most 5 MiB, validate structure and semantics, preview counts, ask confirmation, save a
-consistent backup, then replace atomically. Invalid imports must leave current state unchanged.
-Future schemaVersion values are rejected without alteration. Migrations must be tested both
-forward and against failed migration rollback.
+Export a password-protected ZIP through a native file dialog. Its encrypted contents include
+the validated workspace JSON, all saved app settings and configured credentials. A separate
+checkbox includes downloaded data; show approximate uncompressed data and ZIP sizes. The
+workspace JSON itself retains the 5 MiB limit and remains credential-free. Legacy JSON
+imports remain supported and replace only the workspace.
+
+ZIP imports require the password during import. Validate paths, entry types, size limits,
+manifest and all encrypted contents before native confirmation or committing a pending
+import. Apply the pending import at the next launch, after acquiring the workspace lock and
+before constructing credential, cache or background services. Keep recovery backups, use a
+transaction marker with the workspace commit, and roll back interrupted filesystem changes.
+Rebase portable data locations to the receiving profile; never trust an archive path as an
+arbitrary write destination. Wrong passwords, corrupt archives and rejected schemas preserve
+the existing state. Snapshot open SQLite caches consistently rather than copying live DB
+files without their WAL contents. Do not export executable runtimes or running process state.
 
 Store absolute UTC time anchors for historical viewports. Persist bar spacing/right offset for
 live mode. Keep display timezone separate. Persist price auto/log settings; optional manual

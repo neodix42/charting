@@ -99,8 +99,13 @@ Autosave defaults: 500 ms idle debounce, at most 2 seconds of deferral under con
 interaction, plus explicit flush on tab switch/shutdown. Save errors must be visible.
 A sudden kill can lose uncommitted edits; it must preserve the last acknowledged commit.
 
-Provide validated JSON workspace export/import. Back up the existing workspace before an
-import replacement. Never include exchange credentials or market-data caches in an export.
+Provide password-protected ZIP workspace export/import. Include all saved application
+preferences and configured exchange/provider credentials inside the encrypted archive.
+Offer an explicit checkbox for downloaded data and show approximate raw and compressed
+sizes. Retain legacy JSON import compatibility. Validate and stage the entire import,
+then apply it on restart before services initialize, with backups and rollback.
+Legacy workspace JSON remains credential-free; passwords and credentials must never
+be returned by ordinary settings reads, diagnostics or error messages.
 
 ## Defaults selected for implementation
 

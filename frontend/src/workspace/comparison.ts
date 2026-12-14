@@ -1,8 +1,9 @@
 import type {FeedKey} from '../types';
 import type {LineData,UTCTimestamp,WhitespaceData} from 'lightweight-charts';
 import type {RotationConfig,RotationProgress,RotationResult} from './rotation';
+import type {StrategySettings} from './strategies';
 
-export interface ComparisonView {weeks:number;assets:string[]}
+export interface ComparisonView {weeks:number;assets:string[];strategies?:StrategySettings}
 export interface ComparisonAsset {id?:string;symbol:string;displaySymbol?:string;name:string;exchange:string;market:string;nativeId:string;quoteAsset:string;feedKey?:FeedKey}
 export interface ComparisonCatalog {assets:ComparisonAsset[];markets?:ComparisonAsset[];autoError?:string;warnings:string[]}
 export interface ComparisonPoint {time:number;close:number|null;pct:number|null}
@@ -34,7 +35,7 @@ export interface ComparisonBackend {
  CancelComparisonRequest(requestId:string):Promise<void>;
 }
 export const defaultComparisonView=():ComparisonView=>({weeks:4,assets:['BTC','ETH','TON','HYPE','ZEN','APT','NEAR']});
-export const copyComparisonView=(value:ComparisonView):ComparisonView=>({weeks:value.weeks,assets:[...value.assets]});
+export const copyComparisonView=(value:ComparisonView):ComparisonView=>({weeks:value.weeks,assets:[...value.assets],...(value.strategies?{strategies:{...value.strategies}}:{})});
 export const comparisonDate=(time:number)=>new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'2-digit',month:'short',year:'numeric'}).format(new Date(time*1000));
 export const comparisonPercent=(value:number|null|undefined)=>value===null||value===undefined||!Number.isFinite(value)?'—':new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:'exceptZero'}).format(Math.abs(value)<.005?0:value)+'%';
 /** Prices retain the selected market's quote; no rebasing or conversion. */

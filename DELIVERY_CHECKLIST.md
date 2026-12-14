@@ -1,5 +1,14 @@
 # Release checklist — observed 2026-10-19
 
+## Strategy start month and encrypted portable workspace — 2026-12-14
+
+- [x] Add visible UTC month/year controls and persist all six strategy preferences, retaining legacy defaults.
+- [x] Include all saved configuration and credential stores in an authenticated, password-protected ZIP; flush pending saves and offer downloaded data with approximate sizes.
+- [x] Validate and stage password-based imports, rebase local paths, snapshot live SQLite data, preserve private backups and recover interrupted installations on restart.
+- [x] Pass 453 frontend unit tests, typecheck, lint, production build, root binding race tests, portable/storage and affected package tests, all-package binding vet and 214 Screener runtime tests.
+- [x] Add browser cases for actual date selection, saved strategy preferences, export/import, password retries, pending folder writes and restart notices.
+- [ ] Follow hosted native checks, all three browser shards and Linux/Windows release builds for the submitted commit. Local browser/native GUI verification is environment-blocked; no live account testing was performed.
+
 ## Comparison daily shifted snapshot periods — 2026-11-28
 
 - [x] Remove the ordinary Snapshot success/path line; add Snapshot period day prompt, cancellable export and count/common-date completion dialog.

@@ -3,12 +3,10 @@ package screener
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -328,69 +326,13 @@ func (m *Manager) loadDownloads() error {
 	if err != nil {
 		return err
 	}
-	if saved.Version != 1 && saved.Version != 2 && saved.Version != 3 {
-		return errors.New("unsupported download queue version; original file preserved")
+	directory, err := validateSavedDownloads(saved)
+	if err != nil {
+		return err
 	}
-	directory, err := normalizeDirectory(saved.Directory)
-	if err != nil || directory != saved.Directory {
-		return errors.New("invalid saved download directory")
-	}
-	if len(saved.Jobs) == 0 || len(saved.Jobs) > 40000 || saved.Concurrency < 1 || saved.Concurrency > legacyMaxConcurrency {
-		return errors.New("invalid saved download queue limits")
-	}
-	if saved.Version == 3 {
-		if err := validateOvernightState(saved.Overnight, saved.Jobs, directory); err != nil {
-			return err
-		}
-	} else if saved.Overnight != nil {
-		return errors.New("legacy queue contains overnight metadata")
-	}
-	if saved.Version == 2 || saved.Version == 3 && len(saved.SourceOrder) > 0 {
-		if err := validateSequentialQueue(saved.Jobs, saved.SourceOrder, saved.Concurrency); err != nil {
-			return err
-		}
-	} else {
-		if len(saved.SourceOrder) != 0 {
-			return errors.New("legacy queue contains a sequential source marker")
-		}
-		request, err := downloadBatchRequest(saved.Jobs, saved.Concurrency)
-		if err != nil {
-			return err
-		}
-		if err = validateRequest(request, time.Now()); err != nil {
-			return err
-		}
-	}
-	ids := map[string]bool{}
 	for _, job := range saved.Jobs {
-		if !validSyntheticSource(job.SyntheticSource) {
-			return errors.New("unsupported saved synthetic job source")
-		}
-		id, e := hex.DecodeString(job.ID)
-		if e != nil || len(id) != 16 || ids[job.ID] || len(job.Message) > 4000 || math.IsNaN(job.Progress) || math.IsInf(job.Progress, 0) || job.Progress < 0 || job.Progress > 100 || job.AsOf < 0 || job.AsOf > time.Now().Add(time.Minute).UnixMilli() {
-			return errors.New("invalid saved download job")
-		}
-		ids[job.ID] = true
-		switch job.Status {
-		case "queued", "running", "completed", "failed", "cancelled":
-		default:
-			return errors.New("invalid saved job status")
-		}
-		if normalizeDataSource(job.DataSource) == freeCryptoAPISource && !validFreeCryptoAPIJob(job) {
-			return errors.New("invalid saved FreeCryptoAPI job")
-		}
-		if normalizeDataSource(job.DataSource) == "hyperliquid" {
-			if !validHyperliquidJob(job) {
-				return errors.New("invalid saved Hyperliquid job")
-			}
-		}
-		if job.OutputPath != "" && (filepath.Dir(job.OutputPath) != directory || (!strings.HasPrefix(strings.ToLower(filepath.Base(job.OutputPath)), job.Symbol+"-") && !downloadPathMatchesJob(directory, job))) {
+		if job.OutputPath != "" && !strings.HasPrefix(strings.ToLower(filepath.Base(job.OutputPath)), job.Symbol+"-") && !downloadPathMatchesJob(directory, job) {
 			return errors.New("invalid saved output path")
-		}
-	}
-	for id, name := range saved.Publication {
-		if !ids[id] || filepath.Base(name) != name || name == "." || name == ".." || !strings.EqualFold(filepath.Ext(name), ".csv") {
-			return errors.New("invalid saved publication name")
 		}
 	}
 	if err := recoverHistoryPublications(directory); err != nil {

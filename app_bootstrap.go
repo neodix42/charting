@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"cryptodesk/internal/domain"
+	"cryptodesk/internal/portable"
 	"cryptodesk/internal/storage"
 )
 
@@ -179,6 +180,13 @@ func (a *App) initializeWorkspace(ctx context.Context, path string) (err error) 
 	}()
 	if err = ctx.Err(); err != nil {
 		return err
+	}
+	// An import is fully staged while the old application is running. Apply it
+	// under the workspace process lock, before any service reads credentials,
+	// opens a candle database, or resumes background work.
+	a.startupPhase("Checking for a workspace import…")
+	if _, err = portable.ApplyPending(ctx, store); err != nil {
+		return errors.New("Could not apply the pending workspace import. Check available disk space and retry.")
 	}
 	if err = desktopSmokePrepare(ctx, store); err != nil {
 		return err

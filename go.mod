@@ -7,6 +7,7 @@ require (
 	github.com/gorilla/websocket v1.5.3
 	github.com/shopspring/decimal v1.4.0
 	github.com/wailsapp/wails/v2 v2.17.0
+	github.com/yeka/zip v0.0.0-20231116150916-03d6312748a9
 	golang.org/x/crypto v0.53.0
 	golang.org/x/sys v0.48.0
 	modernc.org/sqlite v1.60.1

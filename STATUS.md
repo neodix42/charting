@@ -1,4 +1,14 @@
-# Implementation status — updated 2026-12-12
+# Implementation status — updated 2026-12-14
+
+## Selectable strategy start and encrypted portable workspaces — 2026-12-14
+
+Comparison → Strategies now offers explicit month/year selectors instead of relying on the desktop webview's native month input. January 2021 remains the default. The chosen month determines the first backtest execution and requested history years; earlier candles are used only for momentum warm-up. Strategy A/B, start month, asset universe, starting capital, portfolio mode and daily defense are persisted in the existing Comparison view. Legacy views retain their defaults, and save failures remain visible in the Strategies panel.
+
+Portable workspace now exports a password-protected AES-256 ZIP containing the workspace and every current saved configuration store, including provider credentials, Telegram settings, UI preferences, Comparison, Screener, Predictions and trade annotations. The optional Export downloaded data checkbox includes known candle/history caches, configured download folders, model weights and snapshots. The dialog displays approximate uncompressed data and ZIP sizes. Saved forecasts and trade attachments remain included with settings. Runtime programs are excluded. Export flushes pending UI and folder writes; no credentials are returned to the frontend. A password of at least eight characters is required, and export destinations must end in .zip.
+
+Import asks for the password, authenticates the complete archive, validates the owning packages' actual schemas and rebases local paths before confirmation. It stages a private transfer for the next launch so running services cannot overwrite newly imported settings. Application occurs under the profile lock before services start, with private backups, filesystem rollback and a durable SQLite commit marker for interrupted-startup recovery. Legacy workspace JSON remains importable. SQLite data exports use consistent snapshots including committed WAL data. Large files use independently authenticated 8 MiB chunks; the ZIP is reconstructed by CryptoDesk's import flow.
+
+Local verification: 453 frontend unit tests passed, with TypeScript, ESLint and the production frontend build. The complete root Go race suite with bindings passed after the final facade changes; portable/storage race suites and every other internal/command package passed, including the complete Screener suite. `go vet -tags bindings ./...` passed. The Screener runtime passed 214 tests, and Python packaging discovery passed all 190 tests. Added browser regressions cover selectable start dates, all strategy preferences, password flows, size estimates, pending saves and restart notices. Local Chromium cannot launch because the environment denies its Unix-socket operation, and the general native Go build lacks GTK development headers; these remain required hosted CI checks. No live credentials or user profile were accessed. Hosted test and desktop release results are tracked against the submitted commit rather than claimed here before execution.
 
 ## Ranked montly change rank sorting — 2026-12-12
 

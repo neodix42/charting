@@ -1,5 +1,6 @@
 import {describe,expect,it,vi} from 'vitest';
 import {comparisonColor,comparisonDate,comparisonExchange,comparisonFeedIdentity,comparisonIdentity,comparisonOptionName,comparisonSelectionAsset,comparisonSelectionLabel,comparisonSeriesLabel,comparisonSource,comparisonLineData,comparisonPercent,comparisonPrice,ComparisonViewWriter,copyComparisonView,defaultComparisonView,type ComparisonView} from '../workspace/comparison';
+import {defaultStrategySettings} from '../workspace/strategies';
 
 describe('Comparison view and chart values',()=>{
  it('defaults to four weeks and exactly the requested seven assets with independent copies',()=>{
@@ -8,6 +9,16 @@ describe('Comparison view and chart values',()=>{
   expect(defaultComparisonView().assets).toHaveLength(7);
   expect(new Set(value.assets.map(comparisonColor)).size).toBe(7);
   expect(comparisonColor('BTC')).toBe(comparisonColor('BTC'));
+ });
+ it('retains every strategy setting with independent copies and ordered view writes',async()=>{
+  const view:ComparisonView={...defaultComparisonView(),strategies:{strategy:'B',startMonth:'2024-06',universeSize:100,startingCapital:12345.67,portfolioMode:'reset',dailyDefense:true}};
+  const copy=copyComparisonView(view);copy.assets.pop();
+  expect(copy.strategies).toEqual(view.strategies);expect(view.assets).toHaveLength(7);
+  copy.strategies!.startMonth='2025-01';expect(view.strategies!.startMonth).toBe('2024-06');
+  const persist=vi.fn(async(value:ComparisonView)=>value),writer=new ComparisonViewWriter(persist,()=>{});
+  writer.edit(view);await writer.flush();
+  expect(persist).toHaveBeenLastCalledWith(view);
+  expect(defaultStrategySettings().startMonth).toBe('2021-01');
  });
  it('keeps source identities and labels distinct for the same canonical asset',()=>{
   const auto={symbol:'TON',displaySymbol:'TON (GRAM)',name:'Toncoin',exchange:'hyperliquid',market:'perpetual',nativeId:'GRAM',quoteAsset:'USDC'};

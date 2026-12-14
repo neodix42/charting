@@ -4188,6 +4188,37 @@ export namespace trading {
 
 export namespace main {
 
+	export class PortableWorkspaceImportSelection {
+	    token: string;
+	    filename: string;
+	    passwordRequired: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new PortableWorkspaceImportSelection(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.token = source["token"];
+	        this.filename = source["filename"];
+	        this.passwordRequired = source["passwordRequired"];
+	    }
+	}
+	export class PortableWorkspaceImportResult {
+	    imported: boolean;
+	    restartRequired: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new PortableWorkspaceImportResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.imported = source["imported"];
+	        this.restartRequired = source["restartRequired"];
+	    }
+	}
+
 	export class StartupTask {
 	    id: string;
 	    message: string;
@@ -4543,9 +4574,33 @@ export namespace comparison {
 		}
 	}
 
+	export class StrategySettings {
+	    strategy: string;
+	    startMonth: string;
+	    universeSize: number;
+	    startingCapital: number;
+	    portfolioMode: string;
+	    dailyDefense: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new StrategySettings(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.strategy = source["strategy"];
+	        this.startMonth = source["startMonth"];
+	        this.universeSize = source["universeSize"];
+	        this.startingCapital = source["startingCapital"];
+	        this.portfolioMode = source["portfolioMode"];
+	        this.dailyDefense = source["dailyDefense"];
+	    }
+	}
+
 	export class View {
 	    weeks: number;
 	    assets: string[];
+	    strategies?: StrategySettings;
 
 	    static createFrom(source: any = {}) {
 	        return new View(source);
@@ -4555,6 +4610,7 @@ export namespace comparison {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.weeks = source["weeks"];
 	        this.assets = source["assets"];
+	        this.strategies = source["strategies"] ? new StrategySettings(source["strategies"]) : undefined;
 	    }
 	}
 
@@ -4962,6 +5018,27 @@ export namespace freecryptoapi {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.configured = source["configured"];
 	        this.message = source["message"];
+	    }
+	}
+}
+
+export namespace portable {
+	export class SizeEstimate {
+	    settingsBytes: number;
+	    dataBytes: number;
+	    estimatedZipBytes: number;
+	    fileCount: number;
+
+	    static createFrom(source: any = {}) {
+	        return new SizeEstimate(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.settingsBytes = source["settingsBytes"];
+	        this.dataBytes = source["dataBytes"];
+	        this.estimatedZipBytes = source["estimatedZipBytes"];
+	        this.fileCount = source["fileCount"];
 	    }
 	}
 }

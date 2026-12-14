@@ -69,6 +69,9 @@ type App struct {
 	frontendReady    bool
 	closeRequested   bool
 	window           domain.Window
+	portableMu       sync.Mutex
+	portableSelected *portableImportFile
+	portableDialogs  *portableWorkspaceDialogs
 }
 
 func newApp(store *storage.Store, loaded storage.Loaded) *App {

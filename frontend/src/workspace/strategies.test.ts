@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {assembleHistory,DAY,FEE,monthStart,priorCalendarMonth,selectStrategy,simulateStrategy,type History} from './strategies';
+import {assembleHistory,DAY,FEE,monthStart,priorCalendarMonth,selectStrategy,simulateStrategy,strategyStartTime,type History} from './strategies';
 import type {ComparisonSeries} from './comparison';
 
 const signal=monthStart(2024,0)-2*DAY;
@@ -15,6 +15,34 @@ function history(symbol:string,rank:number,momentum:number,monthly:number,fill=1
 }
 const prior=monthStart(2023,11)-2*DAY;
 describe('Strategy A/B',()=>{
+ it('accepts a selected completed UTC month and rejects malformed, pre-2009 or future months',()=>{
+  const latest=Date.UTC(2024,5,14)/1000;
+  expect(strategyStartTime('2024-06',latest)).toBe(Date.UTC(2024,5,1)/1000);
+  expect(strategyStartTime('2009-01',latest)).toBe(Date.UTC(2009,0,1)/1000);
+  for(const value of ['', '2024-6','2024-00','2024-13','2024-06-01','2008-12','2024-07','2025-01'])expect(strategyStartTime(value,latest)).toBeNull();
+  // On the first UTC day, yesterday is still in the previous month.
+  expect(strategyStartTime('2024-06',monthStart(2024,5)-DAY)).toBeNull();
+  expect(strategyStartTime('2024-06',monthStart(2024,5))).toBe(monthStart(2024,5));
+ });
+ it('starts a midyear backtest exactly in the chosen month with earlier prices used only for signals',()=>{
+  const start=monthStart(2024,5),end=monthStart(2024,7)-DAY,prices=new Map<number,number>();
+  for(let at=start-92*DAY;at<=end;at+=DAY)prices.set(at,100*Math.pow(1.001,(at-start)/DAY));
+  const row:History={...history('BTC',1,10,1),prices};
+  for(const reset of [false,true]){
+   const result=simulateStrategy([row],'B',start,end,10000,reset);
+   expect(result.equity[0].date).toBe(start);
+   expect(result.equity.at(-1)?.date).toBe(end);
+   expect(result.reviews.map(review=>review.date)).toEqual([start,monthStart(2024,6)]);
+   expect(result.reviews[0]).toMatchObject({signalDate:start-2*DAY,holdings:['BTC']});
+   expect(result.annual).toHaveLength(1);
+   expect(result.annual[0]).toMatchObject({year:2024,start:10000});
+   expect(result.final).toBeCloseTo(10000/(1+FEE)*Math.pow(1.001,(end-start)/DAY)*(1-FEE),7);
+  }
+ });
+ it('rejects invalid simulation dates without returning a partial result',()=>{
+  const start=monthStart(2024,0);
+  for(const [from,to] of [[NaN,start],[start,NaN],[start,Infinity],[start+DAY,start+2*DAY],[start,start-DAY]])expect(()=>simulateStrategy([],'B',from,to,10000,false)).toThrow('valid first-of-month start');
+ });
  it('uses valid-window breadth including capped-out assets, and rejects weak breadth',()=>{
   const a=history('BTC',1,-10,5),b=history('X',2,120,15);
   const c=history('Y',3,-5,1),d=history('Z',4,-20,1);

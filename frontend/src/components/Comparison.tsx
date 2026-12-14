@@ -115,9 +115,9 @@ export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visib
  const seriesErrors=result?.series.filter(series=>series.error)??[],hasData=result?.series.some(series=>!series.error&&series.points.some(point=>point.pct!==null));
  return <section hidden={!visible} inert={!!snapshotPeriod||!!rotation} className="comparison" data-layout={layout} role="tabpanel" id="comparison-panel" aria-labelledby="comparison-tab">
   <header className="comparison-heading"><div><span className="analysis-eyebrow">ASSET PERFORMANCE</span><h1>Comparison</h1><p>{section==='strategies'?'Backtest and analyze market-regime momentum strategies.':section==='shift'?'Compare monthly rolling momentum and closing prices.':layout==='overview'?'Compare asset performance over 2, 4, 8 and 12 weeks.':'Compare how assets have moved from the same starting close.'}</p></div><div className="comparison-subtabs" role="tablist" aria-label="Comparison sections"><button type="button" id="comparison-daily-tab" role="tab" aria-selected={section==='daily'} aria-controls="comparison-daily-panel" onClick={()=>setSection('daily')}>Daily change</button><button type="button" id="comparison-percentage-shift-tab" role="tab" aria-selected={section==='shift'} aria-controls="comparison-percentage-shift-panel" onClick={()=>setSection('shift')}>Ranked montly change</button><button type="button" id="comparison-strategies-tab" role="tab" aria-selected={section==='strategies'} aria-controls="comparison-strategies-panel" onClick={()=>setSection('strategies')}>Strategies</button></div></header>
+  {viewError&&<p className="screener-error" role="alert">{viewError} <button type="button" onClick={()=>setReload(value=>value+1)}>Retry saved choices</button></p>}
+  {saveError&&<p className="screener-error" role="alert">Could not save Comparison choices: {saveError} <button type="button" onClick={()=>void writer.current!.flush().catch(()=>{})}>Retry saving</button></p>}
   <div id="comparison-daily-panel" hidden={section!=='daily'} role="tabpanel" aria-labelledby="comparison-daily-tab">
-   {viewError&&<p className="screener-error" role="alert">{viewError} <button type="button" onClick={()=>setReload(value=>value+1)}>Retry saved choices</button></p>}
-   {saveError&&<p className="screener-error" role="alert">Could not save Comparison choices: {saveError} <button type="button" onClick={()=>void writer.current!.flush().catch(()=>{})}>Retry saving</button></p>}
    <div className="comparison-controls">
     <div className="comparison-main-controls">
     <div className="comparison-quick-weeks" role="group" aria-label="Comparison layout"><button type="button" aria-pressed={layout==='overview'} disabled={suspended} onClick={()=>setLayout('overview')}>Four charts</button><button type="button" aria-pressed={layout==='single'} disabled={suspended} onClick={()=>setLayout('single')}>Single chart</button></div>
@@ -156,7 +156,7 @@ export const Comparison=forwardRef<ComparisonHandle,{api:ComparisonBackend;visib
    {layout==='single'&&ready&&!loading&&result&&!hasData&&!loadError&&<div className="comparison-empty"><h2>No comparable daily data</h2><p>Each asset needs a real closing price on {comparisonDate(result.baselineTime)} to share the same starting point.</p></div>}
   </div>
   {visible&&!suspended&&section==='shift'&&<ComparisonPercentageDailyShift api={api}/>}
-  {visible&&!suspended&&section==='strategies'&&<ComparisonStrategies api={api}/>}
+  {visible&&!suspended&&section==='strategies'&&ready&&<ComparisonStrategies api={api} settings={view.strategies} onSettingsChange={strategies=>edit({strategies})}/>}
   {visible&&!suspended&&snapshotPeriod&&<ComparisonSnapshotPeriod api={api} selection={snapshotPeriod} origin={snapshotPeriodOrigin.current} onClose={()=>setSnapshotPeriod(null)}/>}
   {visible&&!suspended&&rotation&&<ComparisonRotation api={api} selection={rotation} origin={rotationOrigin.current} onClose={()=>setRotation(null)}/>}
  </section>;

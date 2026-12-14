@@ -4,6 +4,9 @@
 .comparison-strategies .strategy-controls label{display:flex;flex-direction:column;gap:4px}
 .comparison-strategies .strategy-controls .strategy-check{flex-direction:row;align-items:center}
 .comparison-strategies .strategy-controls input[type=number]{width:130px}
+.comparison-strategies .strategy-start-month{margin:0;padding:0;border:0;min-width:0}
+.comparison-strategies .strategy-start-month legend{padding:0;margin-bottom:4px;color:var(--muted);font-size:.85rem}
+.comparison-strategies .strategy-start-month>div{display:flex;gap:6px}
 .comparison-strategies .strategy-rules,.comparison-strategies .strategy-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:10px}
 .comparison-strategies .strategy-rules article,.comparison-strategies .strategy-metrics>div,.comparison-strategies .strategy-result{padding:12px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 20%,transparent);border-radius:6px;min-width:0}
 .comparison-strategies .strategy-rules p{margin:0;line-height:1.45}
